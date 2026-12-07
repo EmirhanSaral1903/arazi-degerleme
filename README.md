@@ -1,1 +1,65 @@
-# arazi-degerleme
+# Arazi Değerleme – Kocaeli Arazi Uygunluk Analizi
+
+Kocaeli ili için açık veriyle **arazi uygunluk / gelişme potansiyeli** analizi yapan bir CBS öğrenme projesi.
+Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok kriterli karar analiziyle
+(MCDA, ağırlıklı çakıştırma + AHP) 0–100 arası bir skorla değerlendirir.
+
+> Bu proje öğrenme ve portfolyo amaçlıdır. Skorlar bir "piyasa değeri" değil, seçilen kriterlere
+> göre göreli bir uygunluk göstergesidir. İmar durumu gibi belirleyici bilgiler içermez.
+
+## Neden Kocaeli?
+
+- **Kuzey Anadolu Fayı** İzmit Körfezi'nden geçiyor (1999 depremi). Risk kriterleri gerçek ve önemli.
+- Sanayi, konut, tarım ve orman alanları iç içe. Farklı senaryolar gerçekten farklı sonuç veriyor.
+- Kıyı, düzlük ve dağlık arazi bir arada. Eğim analizi anlamlı oluyor.
+
+## Yol haritası
+
+| Aşama | Konu | Öğrenilen CBS kavramları | Durum |
+|---|---|---|---|
+| 0 | Hazırlık | Koordinat referans sistemleri, proje yapısı | ⏳ |
+| 1 | Vektör veri (OSM) | Nokta/çizgi/poligon, öznitelikler, buffer, spatial join | ⬜ |
+| 2 | Raster veri (DEM) | Piksel, çözünürlük, clip, eğim/bakı | ⬜ |
+| 3 | Mesafe analizi | Proximity raster, ağ analizi | ⬜ |
+| 4 | Risk ve kısıtlar | Veri birleştirme, resample, maske | ⬜ |
+| 5 | Uygunluk analizi | Normalizasyon, AHP, ağırlıklı çakıştırma | ⬜ |
+| 6 | Nokta sorgulama | Koordinattan skor ve açıklama | ⬜ |
+| 7 | Web arayüzü (isteğe bağlı) | Streamlit + folium | ⬜ |
+
+Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
+
+## Kurulum
+
+[uv](https://docs.astral.sh/uv/) gerekir.
+
+```bash
+uv sync
+uv run jupyter lab
+```
+
+## Klasör yapısı
+
+```
+data/raw/         indirilen ham veri (git'e girmez)
+data/processed/   işlenmiş ara veri (git'e girmez)
+notebooks/        aşama aşama analiz notebook'ları
+src/arazi/        notebook'larda ortak kullanılan kod
+docs/             aşama notları ve öğrenilenler
+outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
+```
+
+## Veri kaynakları
+
+| Veri | Kaynak | Lisans |
+|---|---|---|
+| Yollar, POI, su yolları, idari sınırlar | OpenStreetMap | ODbL |
+| Sayısal yükseklik modeli | Copernicus GLO-30 DEM | Copernicus lisansı |
+| Arazi örtüsü | ESA WorldCover / CORINE | CC BY 4.0 |
+| Deprem tehlikesi | AFAD | — |
+| Diri faylar | MTA | — |
+
+## Kısıtlar
+
+- İmar planı verisi yok. Gerçek kararlar için belediyeden imar durumu alınmalıdır.
+- Kriter ağırlıkları özneldir. Farklı ağırlıklar farklı sonuçlar verir.
+- DEM çözünürlüğü 30 m. Parsel ölçeğinde ayrıntı sınırlıdır.

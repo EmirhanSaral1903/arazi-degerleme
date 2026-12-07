@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Veri: büyük dosyalar repoya girmez, script ile yeniden üretilir
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# QGIS geçici dosyaları
+*.qgz~
+*.aux.xml
+
+# Ara çıktılar (seçilen son haritalar outputs/maps altına elle eklenir)
+outputs/*
+!outputs/maps/
+outputs/maps/*
+!outputs/maps/.gitkeep
+!outputs/maps/*.png
