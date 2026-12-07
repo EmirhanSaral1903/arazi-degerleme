@@ -20,3 +20,6 @@ outputs/*
 outputs/maps/*
 !outputs/maps/.gitkeep
 !outputs/maps/*.png
+
+# osmnx sorgu önbelleği
+cache/

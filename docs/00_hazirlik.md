@@ -38,7 +38,7 @@ Kocaeli kabaca **29.3°D – 30.4°D** boylamları arasında.
    - UTM 35N'e dönüştürüp,
    - UTM 36N'e dönüştürüp,
    - kendi seçtiğin CRS'e dönüştürüp.
-3. Sonuçları km² olarak karşılaştır. Kocaeli'nin resmi yüzölçümü yaklaşık **3.400–3.600 km²**.
+3. Sonuçları km² olarak karşılaştır. Kocaeli'nin resmi yüzölçümü yaklaşık **3.400 km²**.
    Hangisi en yakın? Farklar neden bu kadar büyük ya da küçük?
 4. Sınırı `data/raw/kocaeli_sinir.gpkg` olarak kaydet.
    (GeoPackage, shapefile'ın modern ve tek dosyalık karşılığıdır.)
@@ -52,9 +52,28 @@ Kocaeli kabaca **29.3°D – 30.4°D** boylamları arasında.
 
 ## Bitirme kriteri
 
-- [ ] `CRS_METRIC` dolduruldu ve neden o seçildiği aşağıya yazıldı
-- [ ] Notebook çalışıyor, alan karşılaştırma tablosu var
-- [ ] QGIS'te sınır görüntülendi
+- [x] `CRS_METRIC` dolduruldu → **EPSG:5254 (TUREF / TM30)**, gerekçe notebook'ta
+- [x] Notebook çalışıyor, alan karşılaştırma tablosu var (`notebooks/00_crs.ipynb`)
+- [ ] QGIS'te sınır görüntülendi (Görev 3, **senin yapman gereken kısım**)
+
+## Sonuçlar
+
+| CRS | Kara alanı (km²) | Jeodezik alana göre hata |
+|---|---|---|
+| Jeodezik (referans) | 3.431,4 | — |
+| EPSG:4326 | 0,00 | anlamsız (birim derece²) |
+| Web Mercator | 6.003,2 | +%75 |
+| UTM 35N | 3.433,7 | +%0,066 |
+| UTM 36N | 3.434,5 | +%0,091 |
+| **TUREF / TM30** | **3.431,4** | **+%0,001** |
+
+**Beklenmedik bulgu:** OSM'deki il sınırı karasularını da içeriyor (4.775 km², resmi değerden %40 fazla).
+Sınır `natural=coastline` çizgileriyle kesildi: Karadeniz şeridi 1.072 km², İzmit Körfezi 271 km².
+Bu iş için `src/arazi/osm.py` dosyasına `kara_alani()` fonksiyonu eklendi.
+`data/raw/kocaeli_sinir.gpkg` dosyasında iki katman var: `il_sinir_osm` (resmi sınır) ve `il_kara` (analizde kullanılacak).
+
+**Teknik not:** Ana Overpass sunucusu 504 veriyordu. `osm_ayarla()` alternatif sunucuya geçiyor,
+sorgu alanı sınırını büyütüyor ve önbelleği açıyor.
 
 ## Öğrendiklerim
 

@@ -17,4 +17,4 @@ STUDY_AREA = "Kocaeli, Türkiye"
 
 # Koordinat sistemleri
 CRS_GEO = "EPSG:4326"     # WGS84 enlem/boylam -> depolama ve web haritaları için
-CRS_METRIC = None         # TODO (Aşama 0): Kocaeli için uygun metrik CRS'i bul ve buraya yaz
+CRS_METRIC = "EPSG:5254"  # TUREF / TM30: merkez meridyeni 30°D Kocaeli'nin ortasından geçer (bkz. notebooks/00_crs.ipynb)

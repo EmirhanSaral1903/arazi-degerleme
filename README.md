@@ -17,7 +17,7 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 
 | Aşama | Konu | Öğrenilen CBS kavramları | Durum |
 |---|---|---|---|
-| 0 | Hazırlık | Koordinat referans sistemleri, proje yapısı | ⏳ |
+| 0 | Hazırlık | Koordinat referans sistemleri, kara/deniz ayrımı | ✅ |
 | 1 | Vektör veri (OSM) | Nokta/çizgi/poligon, öznitelikler, buffer, spatial join | ⬜ |
 | 2 | Raster veri (DEM) | Piksel, çözünürlük, clip, eğim/bakı | ⬜ |
 | 3 | Mesafe analizi | Proximity raster, ağ analizi | ⬜ |
@@ -25,6 +25,10 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 | 5 | Uygunluk analizi | Normalizasyon, AHP, ağırlıklı çakıştırma | ⬜ |
 | 6 | Nokta sorgulama | Koordinattan skor ve açıklama | ⬜ |
 | 7 | Web arayüzü (isteğe bağlı) | Streamlit + folium | ⬜ |
+
+![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
+
+*Aşama 0: OSM il sınırı karasularını da içeriyor. Analiz yalnızca kara alanında (3.431 km²) ve TUREF/TM30 (EPSG:5254) sisteminde yapılıyor.*
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
