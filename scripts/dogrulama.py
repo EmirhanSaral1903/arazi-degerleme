@@ -44,6 +44,7 @@ DOGAL = ("egim", "fay", "taskin")   # 2000'de de aynı olan kriterler (yol, okul
 BLOK = 167            # mekânsal çapraz doğrulama karesi: 167 piksel × 30 m ≈ 5 km
 KAT = 5
 KARSIT_ORNEK = 250_000
+EN_AZ_HEDEF = 30      # piksel (~3 ha): daha az olay varsa senaryo doğrulanmaz (ör. ilde OSM'de GES yok)
 
 
 def ghsl_karolari(profil: dict) -> list[str]:
@@ -305,12 +306,15 @@ def main(il: str):
     print("GHSL karoları:", ghsl_karolari(profil))
     sonuc = {}
     for ad, f in [("konut", konut), ("tarim", tarim), ("ges", ges)]:
-        sonuc[ad] = f(L, profil, il)
-        r = sonuc[ad]
+        r = f(L, profil, il)
+        if r["n_hedef"] < EN_AZ_HEDEF:
+            print(f"{ad}: yalnızca {r['n_hedef']} olay pikseli, doğrulanmadı")
+            continue
+        sonuc[ad] = r
         print(f"{ad}: AUC {r['auc']:.3f}  hedef {r['n_hedef']:,}  karşıt {r['n_karsit']:,}  "
               f"yakalama %20 → %{r['yakalama'][2]['hedef'] * 100:.0f}", r.get("auc_dogal", ""))
         print("   ", {k: round(v, 2) for k, v in r["kriter_auc"].items()})
-        print("   ", [(c["sinif"], round(c["oran"], 2)) for c in r["siniflar"]])
+        print("   ", [(c["sinif"], None if c["oran"] is None else round(c["oran"], 2)) for c in r["siniflar"]])
     cikti.parent.mkdir(parents=True, exist_ok=True)
     cikti.write_text(json.dumps(sonuc, ensure_ascii=False, indent=1), encoding="utf-8")
     veri = {ad: r["ogrenme"]["agirlik_veri"] for ad, r in sonuc.items() if "ogrenme" in r}

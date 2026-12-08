@@ -71,3 +71,22 @@ def test_mesafe_hedef_yoksa_uzak_ve_kara_disi_nan():
     kara[0, 0] = False
     m = _mesafe([], (10, 10), tr, kara)
     assert np.isnan(m[0, 0]) and np.all(m[kara] == UZAK)
+
+
+# --- Sakarya -----------------------------------------------------------------------------
+def test_sakarya_referans_noktalar():
+    from arazi.sorgu import nokta_sorgula
+    ova = nokta_sorgula(40.80, 30.42, il="sakarya")          # Adapazarı ovası, kent merkezinin kuzeyi
+    assert ova.ilce == "Adapazarı" and ova.il_adi == "Sakarya"
+    assert ova.senaryolar["konut"].puan == pytest.approx(89, abs=1)
+    assert ova.senaryolar["tarim"].puan == pytest.approx(100, abs=1)
+    fay = nokta_sorgula(40.72, 30.36, il="sakarya")          # Arifiye, Kuzey Anadolu Fayı'na ~0,4 km
+    k = fay.senaryolar["konut"]
+    assert next(x for x in k.kriterler if x.ad == "fay").kayip > 20 and k.puan < ova.senaryolar["konut"].puan
+
+
+def test_sakarya_dogrulama():
+    r = json.loads((web_dizini("sakarya") / "katmanlar" / "dogrulama.json").read_text(encoding="utf-8"))
+    assert set(r) == {"konut", "tarim"}                        # GES: OSM'de arazi tipi santral yok
+    assert r["konut"]["auc"] > 0.75
+    assert 0.45 < r["konut"]["kriter_auc"]["fay"] < 0.55       # Kocaeli'nin aksine fay etkisiz (Kocaeli 0,23)

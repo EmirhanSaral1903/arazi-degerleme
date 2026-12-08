@@ -395,7 +395,7 @@
     "sinif": "Uygun değil",
     "alan_payi": 0.0,
     "hedef_payi": 0.0,
-    "oran": NaN
+    "oran": null
    },
    {
     "sinif": "Düşük",

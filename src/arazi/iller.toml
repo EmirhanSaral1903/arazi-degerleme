@@ -16,3 +16,10 @@ osm = "Kocaeli, Türkiye"
 bolge = "Marmara"
 crs = "EPSG:5254"
 ornek = [40.8448, 29.4080]   # Çayırova platosu
+
+[sakarya]
+ad = "Sakarya"
+osm = "Sakarya, Türkiye"
+bolge = "Marmara"
+crs = "EPSG:5254"
+ornek = [40.8000, 30.4200]   # Adapazarı ovası, kent merkezinin kuzeyi

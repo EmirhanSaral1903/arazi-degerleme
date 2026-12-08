@@ -10,7 +10,7 @@ paftaları, GHSL karosu ve uygulamadaki metinler Kocaeli'ye göre yazılmıştı
 3. Model, sorgu ve web arayüzü il parametresi alır hale geldi.
 4. Yeni kodun Kocaeli'yi notebook'larla aynı ürettiği sınandı.
 
-Sıradaki iller Sakarya (Marmara) ve Trabzon (Karadeniz). Hedef her bölgeden iller.
+İlk eklenen il Sakarya ([docs/11](11_sakarya.md)), sıradaki Trabzon (Karadeniz). Hedef her bölgeden iller.
 
 ## İl tanımları: `src/arazi/iller.toml`
 

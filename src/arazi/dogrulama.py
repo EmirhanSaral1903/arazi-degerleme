@@ -54,7 +54,7 @@ def sinif_sikligi(puan, hedef) -> list[dict]:
         alan_payi = float((kod == i).mean())
         hedef_payi = float((kod[hedef] == i).mean()) if hedef.any() else 0.0
         sonuc.append({"sinif": ad, "alan_payi": alan_payi, "hedef_payi": hedef_payi,
-                      "oran": hedef_payi / alan_payi if alan_payi > 0 else float("nan")})
+                      "oran": hedef_payi / alan_payi if alan_payi > 0 else None})   # None: JSON'da geçerli
     return sonuc
 
 

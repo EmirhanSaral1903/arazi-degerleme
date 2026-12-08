@@ -8,7 +8,14 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 
 Yöntem **Kocaeli** üzerinde adım adım geliştirildi (Aşama 0–9). Aşama 10'dan itibaren veri hazırlama il bağımsız:
 Yeni bir il tek komutla eklenir, web arayüzünde il seçilir. Hedef her coğrafi bölgeden iller (Marmara, Karadeniz,
-Ege, Akdeniz, Anadolu). Sıradakiler: Sakarya, Trabzon.
+Ege, Akdeniz, Anadolu).
+
+| İl | Bölge | Konut doğrulama AUC | Not |
+|---|---|---|---|
+| Kocaeli | Marmara | 0,80 | Yapılaşma fay hattına yığılmış (fay AUC 0,23) |
+| Sakarya | Marmara | 0,83 | Fay ilin ortasından geçiyor ama yapılaşma faya ne yaklaşmış ne uzaklaşmış (0,50). [docs/11](docs/11_sakarya.md) |
+
+Sıradaki: Trabzon (Karadeniz).
 
 **🌐 Canlı uygulama: [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/)** · Haritaya tıkla ya da parsel çiz, uygunluk raporunu gör.
 
@@ -41,6 +48,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 8 | Doğrulama ve yer seçimi | Zamansal doğrulama (GHSL 2000→2020), ROC/AUC, bağlantılı bileşenler, morfolojik açma | ✅ |
 | 9 | Veriden öğrenilen ağırlıklar | Lojistik regresyon, mekânsal çapraz doğrulama, SoilGrids, betimleyici ve kuralcı model | ✅ |
 | 10 | Çok il altyapısı | İl tanımları, TM dilimi seçimi, tek komutla veri hazırlama, notebook'ların yeniden üretilmesi | ✅ |
+| 11 | Sakarya | İkinci il, iller arası karşılaştırma, öğrenilen ağırlıkların ile özgü olması | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -441,7 +449,7 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-72 test. Kapsadıkları:
+75 test. Kapsadıkları:
 
 - üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
 - referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
@@ -453,7 +461,8 @@ uv run pytest
 - ağırlık öğrenme: lojistik regresyonun yapay veride doğru yönleri bulması, mekânsal katlar, öğrenilen ağırlıkların
   yapısı, sıfır ağırlıklı kriterde kararlılık, öğrenilen ağırlıkla Gölcük puanının yükselmesi,
 - çok il: TM dilimi seçimi, `iller.toml`'un tutarlılığı, her ilin web paketinin tam olması, sorgunun il adını
-  kullanması, WorldCover paftaları, ızgara dışındaki fayların mesafeye girmesi.
+  kullanması, WorldCover paftaları, ızgara dışındaki fayların mesafeye girmesi,
+- Sakarya: referans noktaların puanları (Adapazarı ovası, faya 0,4 km'deki Arifiye), doğrulama sonucunun yapısı.
 
 Testler repodaki web veri paketiyle çalışır, her push'ta GitHub Actions'ta otomatik koşar.
 
@@ -511,6 +520,16 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Model ve sorgu | `katman_yolu`, `nokta_sorgula`, `alan_sorgula`, öğrenilen ağırlıklar `il=` alıyor | `mcda.py`, `sorgu.py` |
 | Web arayüzü | İl seçimi, bütün önbellekler ile anahtarlı, harita ilin sınırına göre açılıyor, doğrulama yorumları veriden | `web/app.py` |
 | Testler | 7 yeni test (toplam 72) | `tests/test_iller.py` |
+
+## Aşama 11'de neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| Sakarya | `iller.toml`'a eklendi, `il_hazirla.py sakarya --dogrulama` ile ~12 dakikada hazırlandı, kod değişikliği gerekmedi | `web/iller/sakarya/` |
+| Doğrulama | Konut AUC 0,83, fay etkisiz (0,50). Kocaeli'de yapılaşma fay hattına yığılmıştı | [docs/11](docs/11_sakarya.md) |
+| Öğrenilen ağırlıklar | İki ilde de veri fayı yok sayıyor. Tarımda iller zıt: Kocaeli yola, Sakarya merkeze yakın | [docs/11](docs/11_sakarya.md) |
+| Düzeltmeler | Olay yoksa senaryo doğrulanmıyor (Sakarya'da OSM'de GES yok), `NaN` yerine `null`, fay yorumu üç durumlu | `scripts/dogrulama.py`, `web/app.py` |
+| Testler | 3 yeni test (toplam 75) | `tests/test_iller.py` |
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 

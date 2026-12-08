@@ -821,6 +821,10 @@ def dogrulama_sekmesi():
         return
     st.markdown("Ağırlıklar uzman görüşü. Sonucun gerçekle ne kadar örtüştüğünü görmek için model, "
                 "**modele girmemiş gerçek verilerle** karşılaştırıldı.")
+    eksik = [SENARYOLAR[a].baslik for a in SENARYOLAR if a not in bilgi_d]
+    if eksik:
+        st.caption(f"{', '.join(eksik)}: bu ilde doğrulama için yeterli örnek yok (ör. OSM'de kayıtlı santral "
+                   "yok ya da çok az).")
     ad = st.radio("Senaryo", list(bilgi_d), index=list(bilgi_d).index(senaryo) if senaryo in bilgi_d else 0,
                   format_func=lambda a: bilgi_d[a]["baslik"], horizontal=True, key="dogrulama_senaryo")
     r = bilgi_d[ad]
@@ -844,7 +848,11 @@ def dogrulama_sekmesi():
                f"yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, ama yeni yapılaşmanın "
                f"**{_yuzde(f['hedef_payi'])}** kadarı orada. Model *olması gerekeni* söylüyor (fay hattından uzak dur). "
                f"{IL_BILGI.ad} ise fay hattının hemen yanında büyümüş. Bu modelin hatası değil, modelin gösterdiği bir "
-               "risk.\n" if r["kriter_auc"]["fay"] < 0.5 else
+               "risk.\n" if r["kriter_auc"]["fay"] < 0.45 else
+               f"- **Faya uzaklık yapılaşmayı ayırt etmiyor** (tek başına AUC {_virgul(r['kriter_auc']['fay'])}, yazı "
+               f"tura). Faya 5 km'den yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, yeni yapılaşmanın "
+               f"{_yuzde(f['hedef_payi'])} kadarı: Yapılaşma fay hattına ne yığılmış ne de ondan kaçınmış. Model ise "
+               "faydan uzak durmayı söylüyor.\n" if r["kriter_auc"]["fay"] < 0.55 else
                f"- Faya uzaklık doğru yönde çalışıyor (tek başına AUC {_virgul(r['kriter_auc']['fay'])}): Faya 5 km'den "
                f"yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, yeni yapılaşmanın {_yuzde(f['hedef_payi'])} "
                "kadarı.\n")
