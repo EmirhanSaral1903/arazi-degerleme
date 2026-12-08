@@ -52,3 +52,10 @@ osm = "İzmir, Türkiye"
 bolge = "Ege"
 crs = "EPSG:5253"
 ornek = [38.1650, 27.3600]   # Torbalı ovası
+
+[antalya]
+ad = "Antalya"
+osm = "Antalya, Türkiye"
+bolge = "Akdeniz"
+crs = "EPSG:5254"
+ornek = [36.9300, 30.8300]   # Aksu ovası, kent merkezinin doğusu

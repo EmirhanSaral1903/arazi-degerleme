@@ -195,7 +195,7 @@ def dem(il: str):
     kaydet(hedef / "dem.tif", np.where(kara_maske, z, np.nan), tr, crs)
     kaydet(hedef / "egim.tif", np.where(kara_maske, np.tan(np.radians(egim)) * 100, np.nan), tr, crs)   # yüzde
     kaydet(hedef / "baki.tif", np.where(kara_maske, baki, np.nan), tr, crs)
-    print(f"  ızgara {yukseklik} × {genislik} ({PIKSEL} m), {kara_maske.sum():,} kara pikseli")
+    print(f"  ızgara {genislik} × {yukseklik} (genişlik × yükseklik, {PIKSEL} m), {kara_maske.sum():,} kara pikseli")
 
 
 # --------------------------------------------------------------------------------------

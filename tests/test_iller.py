@@ -9,7 +9,7 @@ from shapely.geometry import LineString
 from arazi.config import web_dizini
 from arazi.hazirlik import UZAK, _mesafe, wc_paftalari
 from arazi.iller import il_bilgisi, iller, tm_dilimi
-from arazi.mcda import SENARYOLAR, katmanlar, senaryolar, senaryolari_kur, veri_agirliklari
+from arazi.mcda import SENARYOLAR, katman_yolu, katmanlar, senaryolar, senaryolari_kur, veri_agirliklari
 
 
 def test_tm_dilimi():
@@ -156,3 +156,30 @@ def test_izmir_dogrulama():
     assert r["ges"]["n_hedef"] > 1000                           # ilk kez yeterli GES örneği (OSM'de 783 santral)
     assert r["konut"]["kriter_auc"]["fay"] < 0.45               # Kocaeli gibi: yapılaşma graben ovalarında, faya yakın
     assert r["konut"]["fay_5km"]["hedef_payi"] > r["konut"]["fay_5km"]["alan_payi"]
+
+
+# --- Antalya ------------------------------------------------------------------------------
+def test_antalya_referans_noktalar():
+    from arazi.sorgu import nokta_sorgula
+    assert il_bilgisi("antalya").crs == "EPSG:5254" and il_bilgisi("antalya").bolge == "Akdeniz"
+    ova = nokta_sorgula(36.93, 30.83, il="antalya")            # Aksu ovası: düz, yapılaşmış
+    assert ova.ilce == "Aksu" and ova.senaryolar["konut"].puan == pytest.approx(89, abs=1)
+    # Bilinen sorun (docs/15): Kumluca seraları WorldCover'da "yapılaşmış alan" → konutta yüksek, tarımda kısıtlı
+    sera = nokta_sorgula(36.37, 30.29, il="antalya")
+    assert sera.senaryolar["tarim"].kisit_nedeni == "mevcut yapılaşmış alan" and sera.senaryolar["konut"].puan > 90
+
+
+def test_antalya_dogrulama():
+    r = json.loads((web_dizini("antalya") / "katmanlar" / "dogrulama.json").read_text(encoding="utf-8"))
+    assert set(r) == {"konut", "tarim", "ges"} and r["ges"]["n_hedef"] > 1000
+    assert r["konut"]["kriter_auc"]["fay"] > 0.55                # ilk kez doğru yönde: yapılaşma faydan uzakta
+    assert r["konut"]["fay_5km"]["hedef_payi"] < r["konut"]["fay_5km"]["alan_payi"]
+
+
+def test_buyuk_ilde_web_izgarasi_kabalasir():
+    from arazi.raster import oku
+    from arazi.webharita import WEB_EN_COK, WEB_PIKSEL, web_izgarasi
+    for il in ("kocaeli", "izmir", "antalya"):
+        tr, w, h = web_izgarasi(oku(katman_yolu("egim", il))[1])
+        assert w * h <= WEB_EN_COK
+        assert (tr.a == WEB_PIKSEL) == (il == "kocaeli")        # küçük il 80 m'de kalıyor (hazır PNG'ler değişmedi)

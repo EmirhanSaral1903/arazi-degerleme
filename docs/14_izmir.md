@@ -15,7 +15,7 @@ uv run python scripts/il_hazirla.py izmir --dogrulama
 |---|---|---|---|
 | Kara alanı | 3.431 km² | 4.669 km² | **11.969 km²** |
 | İlçe | 12 | 18 | 30 |
-| Izgara (30 m) | 2913 × 2549 | 3911 × 2182 | 5821 × 6614 |
+| Izgara (30 m, genişlik × yükseklik) | 2913 × 2549 | 3911 × 2182 | 6614 × 5821 |
 | Medyan eğim | %16 | %47 | %18 |
 | Yapılaşmış alanda eğim p50 / p90 | %7 / %19 | %13 / %33 | %5 / %18 |
 | Hastane / medyan sürüş | 45 / 20 dk | 20 / 23 dk | 98 / 20 dk |
@@ -29,8 +29,9 @@ uv run python scripts/il_hazirla.py izmir --dogrulama
 - **Fay her yerde:** İzmir graben havzalarında (Gediz, Küçük Menderes, Bakırçay) kurulu. Havzaları sınırlayan faylar
   ovaların kenarından geçiyor. İlin %39'u faya 5 km'den yakın.
 - **Boyut:** Web paketi 96 MB, en büyük dosya 15 MB (bakı). GitHub'ın 100 MB'lık dosya sınırının çok altında.
-  Uygulama özel ağırlıklı haritaları 80 m'lik web ızgarasında hesaplıyor, nokta sorgusu dosyadan okuyor. Bellek
-  sorunu beklenmiyor.
+  Uygulama özel ağırlıklı haritalar için katmanları web ızgarasında bellekte tutuyor: 80 m'de 9 milyon piksel,
+  ~470 MB (Kocaeli 96 MB). Aşama 15'te büyük illerde ızgara kabalaştırıldı (İzmir 121 m, ~200 MB), bkz.
+  [docs/15](15_antalya.md).
 
 ## Arazi örtüsü: tarla doğru, bahçe yine "ağaç"
 
@@ -130,4 +131,4 @@ büyüklüğü, fayın ters çalışması).
 - **GES:** Trafo merkezi denendi, küçük kazanç (yukarıda). Santrallerin kurulmadan önceki arazi örtüsü (ör.
   WorldCover yerine 2015 öncesi bir arazi örtüsü haritası) arazi kriterini dürüstçe sınamayı sağlar.
 - **Zeytinlik:** Ağaç örtüsünden ayırmak için bir bahçe haritası.
-- **Yeni iller:** Akdeniz, İç Anadolu.
+- **Yeni iller:** Antalya eklendi, bkz. [docs/15](15_antalya.md).

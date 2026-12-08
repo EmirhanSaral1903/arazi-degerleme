@@ -6,6 +6,7 @@ ve folium ImageOverlay ile sınırlarına oturtulur.
 Hem scripts/web_veri.py (hazır PNG'ler) hem web/app.py (kullanıcı ağırlıklarıyla anlık harita) bunu kullanır.
 """
 import io
+import math
 
 import matplotlib
 import numpy as np
@@ -15,14 +16,25 @@ from rasterio.warp import Resampling, calculate_default_transform, reproject, tr
 
 WEB_CRS = "EPSG:3857"
 WEB_PIKSEL = 80  # m (EPSG:3857; Kocaeli enleminde yerde ~60 m). Görüntü için yeterli, PNG boyutunu küçük tutar
+WEB_EN_COK = 4_000_000   # piksel: büyük illerde ızgara bu sayıya inecek kadar kabalaşır (bkz. web_izgarasi)
 _RENK = matplotlib.colormaps["RdYlGn"]
 
 
 def web_izgarasi(profil: dict):
-    """Kaynak raster profilinden Web Mercator ızgarası: (transform, genişlik, yükseklik)."""
+    """Kaynak raster profilinden Web Mercator ızgarası: (transform, genişlik, yükseklik).
+
+    Piksel WEB_PIKSEL, ama ızgara WEB_EN_COK pikseli geçerse kabalaştırılır. Uygulama özel ağırlıklı harita için
+    bütün katmanları bu ızgarada bellekte tutuyor: İzmir 80 m'de 9 milyon piksel × 13 katman ≈ 470 MB'tı (Kocaeli
+    96 MB). Büyük illerde ~120 m'ye çıkar. Kocaeli, Sakarya ve Trabzon sınırın altında, değişmez.
+    """
     sinirlar = array_bounds(profil["height"], profil["width"], profil["transform"])  # (batı, güney, doğu, kuzey)
+    tr, w, h = calculate_default_transform(profil["crs"], WEB_CRS, profil["width"], profil["height"],
+                                           *sinirlar, resolution=WEB_PIKSEL)
+    if w * h <= WEB_EN_COK:
+        return tr, w, h
+    piksel = math.ceil(WEB_PIKSEL * math.sqrt(w * h / WEB_EN_COK))   # tam sayı: ızgara her seferinde aynı çıksın
     return calculate_default_transform(profil["crs"], WEB_CRS, profil["width"], profil["height"],
-                                       *sinirlar, resolution=WEB_PIKSEL)
+                                       *sinirlar, resolution=piksel)
 
 
 def webe_tasi(dizi: np.ndarray, profil: dict) -> np.ndarray:
