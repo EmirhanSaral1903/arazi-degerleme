@@ -23,3 +23,10 @@ osm = "Sakarya, Türkiye"
 bolge = "Marmara"
 crs = "EPSG:5254"
 ornek = [40.8000, 30.4200]   # Adapazarı ovası, kent merkezinin kuzeyi
+
+[trabzon]
+ad = "Trabzon"
+osm = "Trabzon, Türkiye"
+bolge = "Karadeniz"
+crs = "EPSG:5257"
+ornek = [40.9550, 39.8600]   # Yomra kıyısı

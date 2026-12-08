@@ -14,8 +14,7 @@ Ege, Akdeniz, Anadolu).
 |---|---|---|---|
 | Kocaeli | Marmara | 0,80 | Yapılaşma fay hattına yığılmış (fay AUC 0,23) |
 | Sakarya | Marmara | 0,83 | Fay ilin ortasından geçiyor ama yapılaşma faya ne yaklaşmış ne uzaklaşmış (0,50). [docs/11](docs/11_sakarya.md) |
-
-Sıradaki: Trabzon (Karadeniz).
+| Trabzon | Karadeniz | 0,96 | Marmara eşikleri uymuyor: medyan eğim %47, fındık uydu verisinde "orman". Model kararları bekliyor. [docs/12](docs/12_trabzon.md) |
 
 **🌐 Canlı uygulama: [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/)** · Haritaya tıkla ya da parsel çiz, uygunluk raporunu gör.
 
@@ -49,6 +48,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 9 | Veriden öğrenilen ağırlıklar | Lojistik regresyon, mekânsal çapraz doğrulama, SoilGrids, betimleyici ve kuralcı model | ✅ |
 | 10 | Çok il altyapısı | İl tanımları, TM dilimi seçimi, tek komutla veri hazırlama, notebook'ların yeniden üretilmesi | ✅ |
 | 11 | Sakarya | İkinci il, iller arası karşılaştırma, öğrenilen ağırlıkların ile özgü olması | ✅ |
+| 12 | Trabzon | İlk Karadeniz ili, TM39, modelin aktarılabilirliğinin sınırları | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -449,7 +449,7 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-75 test. Kapsadıkları:
+78 test. Kapsadıkları:
 
 - üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
 - referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
@@ -462,7 +462,8 @@ uv run pytest
   yapısı, sıfır ağırlıklı kriterde kararlılık, öğrenilen ağırlıkla Gölcük puanının yükselmesi,
 - çok il: TM dilimi seçimi, `iller.toml`'un tutarlılığı, her ilin web paketinin tam olması, sorgunun il adını
   kullanması, WorldCover paftaları, ızgara dışındaki fayların mesafeye girmesi,
-- Sakarya: referans noktaların puanları (Adapazarı ovası, faya 0,4 km'deki Arifiye), doğrulama sonucunun yapısı.
+- Sakarya: referans noktaların puanları (Adapazarı ovası, faya 0,4 km'deki Arifiye), doğrulama sonucunun yapısı,
+- Trabzon: TM39, Yomra ve Maçka referansları, doğrulamanın yapısı.
 
 Testler repodaki web veri paketiyle çalışır, her push'ta GitHub Actions'ta otomatik koşar.
 
@@ -530,6 +531,16 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Öğrenilen ağırlıklar | İki ilde de veri fayı yok sayıyor. Tarımda iller zıt: Kocaeli yola, Sakarya merkeze yakın | [docs/11](docs/11_sakarya.md) |
 | Düzeltmeler | Olay yoksa senaryo doğrulanmıyor (Sakarya'da OSM'de GES yok), `NaN` yerine `null`, fay yorumu üç durumlu | `scripts/dogrulama.py`, `web/app.py` |
 | Testler | 3 yeni test (toplam 75) | `tests/test_iller.py` |
+
+## Aşama 12'de neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| Trabzon | İlk Karadeniz ili, TM39 (EPSG:5257). ~20 dakikada hazırlandı, kod değişikliği gerekmedi, yeni GHSL karosu kendiliğinden indi | `web/iller/trabzon/` |
+| Eğim | Medyan eğim %47 (Kocaeli %16). Kısıtsız alanda konut için ≥60 puan alan yer %16 (Kocaeli %78) | [docs/12](docs/12_trabzon.md) |
+| Fındık | WorldCover fındık ve çay bahçelerini ağaç örtüsü sayıyor: tarım arazisi ilin %0,1'i. Tarımda orman kısıtı fındıklıkları da kısıtlıyor | [docs/12](docs/12_trabzon.md) |
+| Risk | Fay uzak (≥14 km). Asıl risk heyelan ve sel, modelde heyelan yok | [docs/12](docs/12_trabzon.md) |
+| Testler | 3 yeni test (toplam 78) | `tests/test_iller.py` |
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 

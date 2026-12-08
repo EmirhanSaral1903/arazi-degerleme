@@ -96,6 +96,5 @@ bağlanmıştı, ama iki durum vardı: ters ya da doğru. Sakarya'da AUC 0,50 ç
 
 ## Sıradaki
 
-- **Trabzon** (Karadeniz, TM39): Dik yamaçlar, dar kıyı şeridi, heyelan. Eğim eşikleri ve tarım (fındık, çay) Marmara
-  varsayımlarıyla uyuşmayabilir.
+- **Trabzon** (Karadeniz, TM39): Eklendi, bkz. [docs/12](12_trabzon.md).
 - **Aktarılabilirlik:** Kocaeli'de öğrenilen ağırlıklar Sakarya'yı ne kadar iyi tahmin ediyor?

@@ -90,3 +90,20 @@ def test_sakarya_dogrulama():
     assert set(r) == {"konut", "tarim"}                        # GES: OSM'de arazi tipi santral yok
     assert r["konut"]["auc"] > 0.75
     assert 0.45 < r["konut"]["kriter_auc"]["fay"] < 0.55       # Kocaeli'nin aksine fay etkisiz (Kocaeli 0,23)
+
+
+# --- Trabzon -----------------------------------------------------------------------------
+def test_trabzon_tm39_ve_referans_noktalar():
+    from arazi.sorgu import nokta_sorgula
+    assert il_bilgisi("trabzon").crs == "EPSG:5257"            # TM39: Marmara illerinden farklı dilim
+    kiyi = nokta_sorgula(40.955, 39.860, il="trabzon")         # Yomra kıyısı: düz, yapılaşmış
+    assert kiyi.ilce == "Yomra" and kiyi.senaryolar["konut"].puan == pytest.approx(94, abs=1)
+    vadi = nokta_sorgula(40.815, 39.612, il="trabzon")         # Maçka vadisi: %57 eğim, orman
+    assert vadi.senaryolar["konut"].sinif == "Kısıtlı"
+
+
+def test_trabzon_dogrulama():
+    r = json.loads((web_dizini("trabzon") / "katmanlar" / "dogrulama.json").read_text(encoding="utf-8"))
+    assert set(r) == {"konut", "tarim", "ges"}
+    assert r["konut"]["auc"] > 0.9                             # yapılaşma dar, düz kıyı şeridinde
+    assert r["tarim"]["n_hedef"] < 20_000                      # WorldCover'da tarım arazisi ilin ~%0,1'i (fındık = ağaç)
