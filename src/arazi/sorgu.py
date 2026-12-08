@@ -5,6 +5,7 @@ Aşama 5'teki modelin (arazi.mcda) aynısını kullanır. Haritadaki puan ile so
 Komut satırından:
     uv run python -m arazi.sorgu 40.7654 29.9408                     # nokta (enlem boylam)
     uv run python -m arazi.sorgu --wkt "POLYGON ((29.93 40.76, ...))"  # alan (WGS84, boylam enlem sırası)
+    uv run python -m arazi.sorgu --il sakarya 40.78 30.40            # başka bir il
 """
 import argparse
 from dataclasses import dataclass, field
@@ -19,11 +20,10 @@ import shapely
 from shapely import wkt as shapely_wkt
 from shapely.geometry import Point, mapping
 
-from arazi.config import CRS_METRIC, PROCESSED_DIR
+from arazi.config import IL, metrik_crs, veri_dizini
+from arazi.iller import il_bilgisi
 from arazi.mcda import (KATMANLAR, SENARYOLAR, SINIF_ADLARI, SINIF_SINIRLARI, Senaryo,
                         katman_yolu, kriter_puanlari, puan_ornekleri, sinif_adi, sinif_kodu, uygunluk)
-
-_WGS84_TM30 = Transformer.from_crs("EPSG:4326", CRS_METRIC, always_xy=True)
 
 ARAZI_ADLARI = {10: "orman", 20: "çalılık", 30: "çayır/mera", 40: "tarım arazisi", 50: "yapılaşmış alan",
                 60: "çıplak arazi", 80: "su yüzeyi", 90: "sulak alan"}
@@ -34,13 +34,18 @@ YONLER = ["kuzey", "kuzeydoğu", "doğu", "güneydoğu", "güney", "güneybatı"
 # --------------------------------------------------------------------------------------
 # Veri okuma
 # --------------------------------------------------------------------------------------
-@lru_cache(maxsize=1)
-def _ilceler() -> gpd.GeoDataFrame:
-    return gpd.read_file(PROCESSED_DIR / "kocaeli_vektor.gpkg", layer="ilceler")
+@lru_cache(maxsize=8)
+def _ilceler(il: str) -> gpd.GeoDataFrame:
+    return gpd.read_file(veri_dizini(il) / "vektor.gpkg", layer="ilceler")
 
 
-def _ilce_bul(geom_tm30) -> str | None:
-    ilceler = _ilceler()
+@lru_cache(maxsize=8)
+def _donusturucu(kaynak: str, hedef: str) -> Transformer:
+    return Transformer.from_crs(kaynak, hedef, always_xy=True)
+
+
+def _ilce_bul(geom_tm30, il: str) -> str | None:
+    ilceler = _ilceler(il)
     hit = ilceler[ilceler.intersects(geom_tm30)]
     if hit.empty:
         return None
@@ -50,21 +55,21 @@ def _ilce_bul(geom_tm30) -> str | None:
     return hit.assign(k=hit.intersection(geom_tm30).area).sort_values("k")["ilce"].iloc[-1]
 
 
-def _nokta_oku(x: float, y: float) -> dict:
+def _nokta_oku(x: float, y: float, il: str) -> dict:
     """Bütün katmanlardan tek pikselin değeri (1 elemanlı diziler)."""
     L = {}
     for ad in KATMANLAR:
-        with rasterio.open(katman_yolu(ad)) as src:
+        with rasterio.open(katman_yolu(ad, il)) as src:
             deger = next(src.sample([(x, y)], masked=True))
             L[ad] = np.array([np.nan if np.ma.is_masked(deger[0]) else float(deger[0])], dtype="float32")
     return L
 
 
-def _alan_oku(geom_tm30) -> dict:
+def _alan_oku(geom_tm30, il: str) -> dict:
     """Bütün katmanlardan poligonun kapsadığı pencere (poligon dışı NaN)."""
     L = {}
     for ad in KATMANLAR:
-        with rasterio.open(katman_yolu(ad)) as src:
+        with rasterio.open(katman_yolu(ad, il)) as src:
             veri, _ = raster_mask(src, [mapping(geom_tm30)], crop=True, filled=False, all_touched=True)
             L[ad] = veri[0].astype("float32").filled(np.nan)
     return L
@@ -157,6 +162,11 @@ class Sonuc:
     ilce: str | None
     alan_m2: float | None
     senaryolar: dict
+    il: str = IL                # il kodu (iller.toml)
+
+    @property
+    def il_adi(self) -> str:
+        return il_bilgisi(self.il).ad
 
 
 def _senaryo_degerlendir(senaryo: Senaryo, L: dict, alan: bool, agirliklar: dict | None = None) -> SenaryoSonucu:
@@ -230,40 +240,44 @@ def kararlilik(s: SenaryoSonucu, n: int = 500) -> Kararlilik | None:
 # Genel arayüz
 # --------------------------------------------------------------------------------------
 class KapsamDisi(ValueError):
-    """Sorgulanan yer Kocaeli kara alanının dışında."""
+    """Sorgulanan yer ilin kara alanının dışında."""
 
 
-def nokta_sorgula(enlem: float, boylam: float, agirliklar: dict | None = None) -> Sonuc:
-    """agirliklar: isteğe bağlı {senaryo: {kriter: ağırlık}}. Verilmeyen senaryo AHP varsayılanını kullanır."""
-    agirliklar = agirliklar or {}
-    x, y = _WGS84_TM30.transform(boylam, enlem)
-    L = _nokta_oku(x, y)
+def nokta_sorgula(enlem: float, boylam: float, agirliklar: dict | None = None, il: str | None = None) -> Sonuc:
+    """agirliklar: isteğe bağlı {senaryo: {kriter: ağırlık}}. Verilmeyen senaryo AHP varsayılanını kullanır.
+    il: iller.toml'daki il kodu (varsayılan config.IL)."""
+    agirliklar, il = agirliklar or {}, il or IL
+    x, y = _donusturucu("EPSG:4326", metrik_crs(il)).transform(boylam, enlem)
+    L = _nokta_oku(x, y, il)
     if np.isnan(L["egim"][0]):
-        raise KapsamDisi(f"({enlem:.5f}, {boylam:.5f}) Kocaeli kara alanının dışında.")
-    return Sonuc("nokta", _ilce_bul(Point(x, y)), None,
-                 {ad: _senaryo_degerlendir(s, L, False, agirliklar.get(ad)) for ad, s in SENARYOLAR.items()})
+        raise KapsamDisi(f"({enlem:.5f}, {boylam:.5f}) {il_bilgisi(il).ad} kara alanının dışında.")
+    return Sonuc("nokta", _ilce_bul(Point(x, y), il), None,
+                 {ad: _senaryo_degerlendir(s, L, False, agirliklar.get(ad)) for ad, s in SENARYOLAR.items()}, il)
 
 
-def alan_sorgula(geometri, crs: str = "EPSG:4326", agirliklar: dict | None = None) -> Sonuc:
-    """Poligon (shapely geometri veya WKT) için alan ortalaması ve sınıf dağılımı. agirliklar: bkz. nokta_sorgula."""
-    agirliklar = agirliklar or {}
+def alan_sorgula(geometri, crs: str = "EPSG:4326", agirliklar: dict | None = None, il: str | None = None) -> Sonuc:
+    """Poligon (shapely geometri veya WKT) için alan ortalaması ve sınıf dağılımı. agirliklar, il: bkz. nokta_sorgula."""
+    agirliklar, il = agirliklar or {}, il or IL
     if isinstance(geometri, str):
         geometri = shapely_wkt.loads(geometri)
-    if crs != CRS_METRIC:
-        tr = Transformer.from_crs(crs, CRS_METRIC, always_xy=True)
+    if crs != metrik_crs(il):
+        tr = _donusturucu(crs, metrik_crs(il))
         geometri = shapely.transform(geometri, lambda x, y: tr.transform(x, y), interleaved=False)
-    L = _alan_oku(geometri)
+    try:
+        L = _alan_oku(geometri, il)
+    except ValueError:   # poligon rasterla hiç kesişmiyor
+        raise KapsamDisi(f"Alan {il_bilgisi(il).ad} kara alanının dışında.") from None
     if not np.any(~np.isnan(L["egim"])):
-        raise KapsamDisi("Alan Kocaeli kara alanının dışında.")
-    return Sonuc("alan", _ilce_bul(geometri), geometri.area,
-                 {ad: _senaryo_degerlendir(s, L, True, agirliklar.get(ad)) for ad, s in SENARYOLAR.items()})
+        raise KapsamDisi(f"Alan {il_bilgisi(il).ad} kara alanının dışında.")
+    return Sonuc("alan", _ilce_bul(geometri, il), geometri.area,
+                 {ad: _senaryo_degerlendir(s, L, True, agirliklar.get(ad)) for ad, s in SENARYOLAR.items()}, il)
 
 
 def rapor(sonuc: Sonuc) -> str:
     """İnsan tarafından okunabilir Türkçe rapor."""
     satirlar = []
     baslik = "ARAZİ UYGUNLUK RAPORU"
-    yer = f"{sonuc.ilce or 'ilçe bulunamadı'} / Kocaeli"
+    yer = f"{sonuc.ilce or 'ilçe bulunamadı'} / {sonuc.il_adi}"
     if sonuc.tur == "alan":
         yer += f"  ·  alan {sonuc.alan_m2 / 1e4:,.1f} ha"
     satirlar += [baslik, "=" * len(baslik), yer, ""]
@@ -337,16 +351,17 @@ def csv_tablosu(sonuc: Sonuc):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Kocaeli arazi uygunluk sorgusu")
+    ap = argparse.ArgumentParser(description="Arazi uygunluk sorgusu")
     ap.add_argument("enlem", nargs="?", type=float)
     ap.add_argument("boylam", nargs="?", type=float)
     ap.add_argument("--wkt", help="WGS84 poligon (boylam enlem sırası)")
+    ap.add_argument("--il", default=IL, help=f"il kodu (iller.toml), varsayılan {IL}")
     a = ap.parse_args()
     try:
         if a.wkt:
-            print(rapor(alan_sorgula(a.wkt)))
+            print(rapor(alan_sorgula(a.wkt, il=a.il)))
         elif a.enlem is not None and a.boylam is not None:
-            print(rapor(nokta_sorgula(a.enlem, a.boylam)))
+            print(rapor(nokta_sorgula(a.enlem, a.boylam, il=a.il)))
         else:
             ap.error("enlem ve boylam ya da --wkt verin")
     except KapsamDisi as e:

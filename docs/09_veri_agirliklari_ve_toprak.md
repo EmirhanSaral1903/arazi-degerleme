@@ -82,7 +82,7 @@ PDF seçilen ağırlıklarla hesaplanır. ✅ Doğrulama sekmesindeki **🧠 Uzm
 gösterir, *Bu ağırlıkları haritada kullan* düğmesiyle de seçilebilir.
 
 Teknik: `mcda.onemlerden_agirliklar(senaryo, {"_veri": 1})` öğrenilen ağırlıkları döner
-(`src/arazi/veri_agirliklari.json`). Bütün önbellekler önem sözlüğünün JSON'uyla anahtarlandığı için başka değişiklik
+(Aşama 10'dan beri ile özgü: `web/iller/<il>/veri_agirliklari.json`). Bütün önbellekler önem sözlüğünün JSON'uyla anahtarlandığı için başka değişiklik
 gerekmedi. Öğrenilen ağırlıklarda 0 olan kriter olabildiği için Monte Carlo kararlılığındaki Dirichlet parametresi
 `max(w × 100, 0,001)` yapıldı (Dirichlet parametresi 0 olamaz).
 

@@ -12,7 +12,7 @@ import rasterio
 
 from arazi.config import PROCESSED_DIR
 
-REFERANS = PROCESSED_DIR / "dem.tif"
+REFERANS = PROCESSED_DIR / "dem.tif"   # notebook'lar için (tek il)
 
 
 def kaydet(dosya: Path, dizi: np.ndarray, transform, crs, nodata=np.nan, dtype="float32") -> None:

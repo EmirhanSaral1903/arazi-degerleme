@@ -5,10 +5,7 @@ __pycache__/
 .ipynb_checkpoints/
 
 # Veri: büyük dosyalar repoya girmez, script ile yeniden üretilir
-data/raw/*
-data/processed/*
-!data/raw/.gitkeep
-!data/processed/.gitkeep
+data/
 
 # QGIS geçici dosyaları
 *.qgz~

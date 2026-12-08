@@ -1,37 +1,41 @@
 """Modeli bağımsız gerçek verilerle doğrular, sonucu web arayüzü ve README için kaydeder.
 
-    uv run python scripts/dogrulama.py
+    uv run python scripts/dogrulama.py kocaeli
 
-Girdi (bir kez indirilir, repoya girmez, bkz. docs/08_dogrulama.md):
-    data/raw/ghsl/e2000/GHS_BUILT_S_E2000_..._R5_C21.tif   GHSL yapılaşmış alan, 2000
-    data/raw/ghsl/e2020/GHS_BUILT_S_E2020_..._R5_C21.tif   GHSL yapılaşmış alan, 2020
-    data/processed/*.tif                                    Aşama 2–4 katmanları (30 m)
+Girdi (repoya girmez, bkz. docs/08_dogrulama_ve_yer_secimi.md):
+    data/ortak/ghsl/GHS_BUILT_S_E{2000,2020}_..._R?_C??.tif  GHSL yapılaşmış alan; ilin karoları yoksa indirilir
+    data/<il>/processed/*.tif                               model katmanları (30 m)
+    data/<il>/processed/toprak_*.tif                        varsa toprak deneyi (scripts/toprak.py)
     OSM güneş santralleri (Overpass, önbellekli)
 
 Çıktı:
-    web/katmanlar/dogrulama.json      web arayüzündeki "Doğrulama" sekmesi (öğrenilen ağırlıkların ayrıntısı dahil)
-    src/arazi/veri_agirliklari.json   veriden öğrenilen ağırlıklar (web arayüzünde "Veriden öğrenilen" seçeneği)
-    docs/img/dogrulama.png            README grafiği
+    web/iller/<il>/katmanlar/dogrulama.json   web arayüzündeki "Doğrulama" sekmesi (öğrenilen ağırlıkların ayrıntısı dahil)
+    web/iller/<il>/veri_agirliklari.json      veriden öğrenilen ağırlıklar (web arayüzünde "Veriden öğrenilen" seçeneği)
+    docs/img/dogrulama_<il>.png               grafik
 """
+import argparse
 import json
+import zipfile
 from pathlib import Path
 
 import geopandas as gpd
 import matplotlib.pyplot as plt
 import numpy as np
 import rasterio
+import requests
+from pyproj import Transformer
 from rasterio.features import rasterize
 from rasterio.warp import Resampling, reproject
 
-from arazi.config import DATA_DIR, RAW_DIR, ROOT
+from arazi.config import ORTAK_DIR, ROOT, ham_dizini, islenmis_dizini, web_dizini
 from arazi.dogrulama import auc, kisitsiz_puan, lojistik_ogren, mekansal_katlar, ozet
-from arazi.mcda import (KATMANLAR, SENARYOLAR, VERI_AGIRLIK_DOSYASI, Kriter, Senaryo, agirliklari_hesapla, artan,
-                        azalan, katman_yolu, kriter_puanlari)
+from arazi.mcda import (KATMANLAR, SENARYOLAR, Kriter, Senaryo, agirliklari_hesapla, artan, azalan, katman_yolu,
+                        kriter_puanlari, veri_agirlik_dosyasi)
 from arazi.raster import oku
 
-GHSL = RAW_DIR / "ghsl"
-CIKTI = ROOT / "web" / "katmanlar" / "dogrulama.json"
-GRAFIK = ROOT / "docs" / "img" / "dogrulama.png"
+GHSL = ORTAK_DIR / "ghsl"
+GHSL_URL = ("https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_BUILT_S_GLOBE_R2023A/"
+            "GHS_BUILT_S_E{yil}_GLOBE_R2023A_54009_100/V1-0/tiles/{ad}.zip")
 
 # GHSL değeri: 100 m'lik hücrede yapı taban alanı (m², en çok 10.000)
 BOS_ESIK = 500        # < %5 yapı: boş arazi
@@ -42,12 +46,44 @@ KAT = 5
 KARSIT_ORNEK = 250_000
 
 
+def ghsl_karolari(profil: dict) -> list[str]:
+    """Izgarayı kapsayan GHSL karoları. Karolar Mollweide'de (ESRI:54009) 1000 km'lik kareler:
+    sütun = (x + 18.041.000) // 1.000.000 + 1, satır = (9.000.000 − y) // 1.000.000 + 1."""
+    tr, h, w = profil["transform"], profil["height"], profil["width"]
+    t = np.linspace(0, 1, 50)
+    kenar = np.r_[np.c_[t * w, 0 * t], np.c_[t * w, 0 * t + h], np.c_[0 * t, t * h], np.c_[0 * t + w, t * h]]
+    x, y = tr * (kenar[:, 0], kenar[:, 1])
+    mx, my = Transformer.from_crs(profil["crs"], "ESRI:54009", always_xy=True).transform(x, y)
+    sutun = (np.asarray(mx) + 18_041_000) // 1_000_000 + 1
+    satir = (9_000_000 - np.asarray(my)) // 1_000_000 + 1
+    return sorted({f"R{int(r)}_C{int(c)}" for r, c in zip(satir, sutun)})
+
+
+def ghsl_dosyasi(yil: int, karo: str) -> Path:
+    ad = f"GHS_BUILT_S_E{yil}_GLOBE_R2023A_54009_100_V1_0_{karo}"
+    dosya = GHSL / f"{ad}.tif"
+    if not dosya.exists():
+        GHSL.mkdir(parents=True, exist_ok=True)
+        zip_dosya = GHSL / f"{ad}.zip"
+        print(f"   GHSL indiriliyor: {zip_dosya.name}")
+        with requests.get(GHSL_URL.format(yil=yil, ad=ad), stream=True, timeout=300) as r:
+            r.raise_for_status()
+            with open(zip_dosya, "wb") as f:
+                for parca in r.iter_content(chunk_size=1 << 20):
+                    f.write(parca)
+        with zipfile.ZipFile(zip_dosya) as z:
+            z.extract(f"{ad}.tif", GHSL)
+    return dosya
+
+
 def ghsl_oku(yil: int, profil: dict) -> np.ndarray:
-    dosya = next((GHSL / f"e{yil}").glob("*.tif"))
     hedef = np.full((profil["height"], profil["width"]), np.nan, dtype="float32")
-    with rasterio.open(dosya) as src:
-        reproject(rasterio.band(src, 1), hedef, src_nodata=src.nodata, dst_nodata=np.nan,
-                  dst_transform=profil["transform"], dst_crs=profil["crs"], resampling=Resampling.nearest)
+    for karo in ghsl_karolari(profil):
+        parca = np.full_like(hedef, np.nan)
+        with rasterio.open(ghsl_dosyasi(yil, karo)) as src:
+            reproject(rasterio.band(src, 1), parca, src_nodata=src.nodata, dst_nodata=np.nan,
+                      dst_transform=profil["transform"], dst_crs=profil["crs"], resampling=Resampling.nearest)
+        hedef = np.where(np.isnan(hedef), parca, hedef)
     return hedef
 
 
@@ -95,7 +131,7 @@ def ogrenme(s, L, gecerli, hedef, haric=("arazi",)) -> dict:
     }
 
 
-def konut(L, profil):
+def konut(L, profil, il):
     """2000'de boş olup 2020'ye kadar yapılaşan yerler, hâlâ boş kalan yerlere göre daha yüksek puan almış mı?"""
     s = SENARYOLAR["konut"]
     b2000, b2020 = ghsl_oku(2000, profil), ghsl_oku(2020, profil)
@@ -132,7 +168,7 @@ TOPRAK = {"ph": "pH", "kil": "kil (%)", "soc": "organik karbon (g/kg)", "tas": "
 
 def toprak_puani(T, surum: str):
     """İki sürüm. mutlak: ders kitabı eşikleri (pH 6–7,5, kil %15–35, organik karbon ≥ 20 g/kg, taş ≤ %15 ideal).
-    goreli: aynı yönler, eşikler Kocaeli'deki gerçek aralığa sıkıştırılmış (pH 6,5–7,0, kil %20–30 ideal ...)."""
+    goreli: aynı yönler, eşikler Kocaeli'deki (deneyin yapıldığı il) gerçek aralığa sıkıştırılmış (pH 6,5–7,0, kil %20–30 ideal ...)."""
     if surum == "mutlak":
         ph = np.minimum(artan(T["ph"], 5.0, 6.0), azalan(T["ph"], 7.5, 8.5))
         kil = np.minimum(artan(T["kil"], 5, 15), azalan(T["kil"], 35, 55))
@@ -144,8 +180,12 @@ def toprak_puani(T, surum: str):
     return (ph + kil + soc + tas) / 4
 
 
-def toprak_deneyi(s, L, gecerli, hedef) -> dict:
-    T = {ad: oku(DATA_DIR / "processed" / f"toprak_{ad}.tif")[0] for ad in TOPRAK}
+def toprak_var(il: str) -> bool:
+    return all((islenmis_dizini(il) / f"toprak_{ad}.tif").exists() for ad in TOPRAK)
+
+
+def toprak_deneyi(s, L, gecerli, hedef, il: str) -> dict:
+    T = {ad: oku(islenmis_dizini(il) / f"toprak_{ad}.tif")[0] for ad in TOPRAK}
     sonuc = {"bilesenler": {}, "surumler": {}}
     for ad, etiket in TOPRAK.items():
         v = T[ad][gecerli]
@@ -169,7 +209,7 @@ def toprak_deneyi(s, L, gecerli, hedef) -> dict:
     return sonuc
 
 
-def tarim(L, profil):
+def tarim(L, profil, il):
     """Bugünkü tarım arazileri, aynı kısıtlardan geçen diğer açık arazilere (çayır, çalılık, çıplak) göre daha yüksek puanlı mı?"""
     s = SENARYOLAR["tarim"]
     gecerli = ~np.isnan(L["egim"]) & (L["kisit"] == 0) & np.isin(L["arazi"], [20, 30, 40, 60])
@@ -186,19 +226,19 @@ def tarim(L, profil):
                       "tutarlılık sınamasıdır: model çiftçilerin seçtiği yerlerin mantığını yeniden üretiyor mu?",
         "n_hedef": int(hedef.sum()), "n_karsit": int((~hedef).sum()),
         **ozet(model, hedef),
-        "toprak_deneyi": toprak_deneyi(s, L, gecerli, hedef),
+        **({"toprak_deneyi": toprak_deneyi(s, L, gecerli, hedef, il)} if toprak_var(il) else {}),
         "kriter_auc": kriter_auclari(s, L, gecerli, hedef, haric=("arazi",)),
         "ogrenme": ogrenme(s, L, gecerli, hedef),
     }
 
 
-def ges(L, profil):
+def ges(L, profil, il):
     """OSM'deki arazi tipi güneş santralleri (çatı panelleri hariç) yüksek puanlı yerlerde mi?"""
     import osmnx as ox
     from arazi.osm import osm_ayarla
     osm_ayarla()
     s = SENARYOLAR["ges"]
-    sinir = gpd.read_file(RAW_DIR / "kocaeli_sinir.gpkg", layer="il_sinir_osm").to_crs(4326).union_all()
+    sinir = gpd.read_file(ham_dizini(il) / "sinir.gpkg", layer="il_sinir_osm").to_crs(4326).union_all()
     f = ox.features_from_polygon(sinir, {"power": ["plant", "generator"]})
     gunes = (f.get("plant:source") == "solar") | (f.get("generator:source") == "solar")
     f = f[gunes & f.geom_type.isin(["Polygon", "MultiPolygon"])].to_crs(profil["crs"])
@@ -225,7 +265,7 @@ def ges(L, profil):
     }
 
 
-def grafik(sonuc: dict):
+def grafik(sonuc: dict, dosya: Path):
     fig, eksen = plt.subplots(1, 3, figsize=(15, 4.6))
     renk = {"konut": "#d62728", "tarim": "#2ca02c", "ges": "#ff7f0e"}
     ax = eksen[0]
@@ -253,27 +293,33 @@ def grafik(sonuc: dict):
     ax.set(ylabel="%", title="Konut: 2000–2020 yapılaşması hangi sınıfa düştü?")
     ax.legend(fontsize=9)
     fig.tight_layout()
-    GRAFIK.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(GRAFIK, dpi=110)
+    dosya.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(dosya, dpi=110)
 
 
-def main():
-    L = {ad: oku(katman_yolu(ad))[0] for ad in KATMANLAR}
-    _, profil = oku(katman_yolu("egim"))
+def main(il: str):
+    cikti = web_dizini(il) / "katmanlar" / "dogrulama.json"
+    grafik_dosyasi = ROOT / "docs" / "img" / f"dogrulama_{il}.png"
+    L = {ad: oku(katman_yolu(ad, il))[0] for ad in KATMANLAR}
+    _, profil = oku(katman_yolu("egim", il))
+    print("GHSL karoları:", ghsl_karolari(profil))
     sonuc = {}
     for ad, f in [("konut", konut), ("tarim", tarim), ("ges", ges)]:
-        sonuc[ad] = f(L, profil)
+        sonuc[ad] = f(L, profil, il)
         r = sonuc[ad]
         print(f"{ad}: AUC {r['auc']:.3f}  hedef {r['n_hedef']:,}  karşıt {r['n_karsit']:,}  "
               f"yakalama %20 → %{r['yakalama'][2]['hedef'] * 100:.0f}", r.get("auc_dogal", ""))
         print("   ", {k: round(v, 2) for k, v in r["kriter_auc"].items()})
         print("   ", [(c["sinif"], round(c["oran"], 2)) for c in r["siniflar"]])
-    CIKTI.write_text(json.dumps(sonuc, ensure_ascii=False, indent=1), encoding="utf-8")
+    cikti.parent.mkdir(parents=True, exist_ok=True)
+    cikti.write_text(json.dumps(sonuc, ensure_ascii=False, indent=1), encoding="utf-8")
     veri = {ad: r["ogrenme"]["agirlik_veri"] for ad, r in sonuc.items() if "ogrenme" in r}
-    VERI_AGIRLIK_DOSYASI.write_text(json.dumps(veri, ensure_ascii=False, indent=1), encoding="utf-8")
-    grafik(sonuc)
-    print("Kaydedildi:", CIKTI.relative_to(ROOT), VERI_AGIRLIK_DOSYASI.relative_to(ROOT), GRAFIK.relative_to(ROOT))
+    veri_agirlik_dosyasi(il).write_text(json.dumps(veri, ensure_ascii=False, indent=1), encoding="utf-8")
+    grafik(sonuc, grafik_dosyasi)
+    print("Kaydedildi:", *(p.relative_to(ROOT) for p in (cikti, veri_agirlik_dosyasi(il), grafik_dosyasi)))
 
 
 if __name__ == "__main__":
-    main()
+    ap = argparse.ArgumentParser(description="Modeli GHSL 2000→2020 yapılaşmasıyla doğrular, ağırlıkları veriden öğrenir")
+    ap.add_argument("il", help="il kodu (src/arazi/iller.toml)")
+    main(ap.parse_args().il)

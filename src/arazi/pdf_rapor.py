@@ -87,9 +87,9 @@ def pdf_rapor(sonuc: Sonuc, secim, katmanlar_rgba: dict, tr, ilceler_web, ozel_a
         fig = plt.figure(figsize=A4)
         fig.text(0.07, 0.95, "Arazi Uygunluk Raporu", fontsize=20, weight="bold")
         if sonuc.tur == "nokta":
-            yer = f"{sonuc.ilce or '—'} / Kocaeli  ·  nokta {secim[1][0]:.5f}, {secim[1][1]:.5f}"
+            yer = f"{sonuc.ilce or '—'} / {sonuc.il_adi}  ·  nokta {secim[1][0]:.5f}, {secim[1][1]:.5f}"
         else:
-            yer = f"{sonuc.ilce or '—'} / Kocaeli  ·  parsel, {sonuc.alan_m2 / 1e4:,.1f} ha"
+            yer = f"{sonuc.ilce or '—'} / {sonuc.il_adi}  ·  parsel, {sonuc.alan_m2 / 1e4:,.1f} ha"
         fig.text(0.07, 0.925, yer, fontsize=11)
         fig.text(0.07, 0.905, f"Tarih: {date.today():%d.%m.%Y}  ·  arazi-degerleme.streamlit.app", fontsize=8, color="#555")
         if ozel_agirlik:

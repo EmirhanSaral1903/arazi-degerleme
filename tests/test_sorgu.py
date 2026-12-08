@@ -96,9 +96,9 @@ def test_rapor_kararlilik_satiri():
 
 def test_veri_agirliklariyla_sorgu():
     """Veri fayı görmezden geliyor: Gölcük kıyısı (faya ~1 km) veriden öğrenilen ağırlıkla çok daha yüksek puan alıyor."""
-    from arazi.mcda import VERI_AGIRLIKLARI
+    from arazi.mcda import veri_agirliklari
     from arazi.sorgu import kararlilik
-    konut = nokta_sorgula(*GOLCUK, agirliklar=VERI_AGIRLIKLARI).senaryolar["konut"]
+    konut = nokta_sorgula(*GOLCUK, agirliklar=veri_agirliklari("kocaeli")).senaryolar["konut"]
     assert konut.puan > nokta_sorgula(*GOLCUK).senaryolar["konut"].puan + 15
-    k = kararlilik(nokta_sorgula(*CAYIROVA, agirliklar=VERI_AGIRLIKLARI).senaryolar["tarim"])   # 0 ağırlıklı kriterler var
+    k = kararlilik(nokta_sorgula(*CAYIROVA, agirliklar=veri_agirliklari("kocaeli")).senaryolar["tarim"])   # 0 ağırlıklı kriterler var
     assert 0 <= k.oran <= 1

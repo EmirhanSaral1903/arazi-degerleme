@@ -1,0 +1,387 @@
+"""Bir il için model katmanlarını sıfırdan üretir: 00–04 notebook'larının il bağımsız hali.
+
+Notebook'lar Kocaeli üzerinden yöntemi adım adım anlatır. Burada aynı adımlar, ara grafik ve tablolar olmadan,
+`iller.toml`'daki herhangi bir il için çalışır:
+
+    sinir     OSM il sınırı ve kara alanı (kıyı çizgisiyle denizden ayrılmış)         data/<il>/raw/sinir.gpkg
+    vektor    ilçeler, ana yollar, hizmetler, akarsular, yerleşimler (OSM)           data/<il>/processed/vektor.gpkg
+    dem       Copernicus DEM 30 m → referans ızgara, eğim, bakı                      dem.tif, egim.tif, baki.tif
+    mesafe    yollara, hizmetlere, merkezlere uzaklık; hastaneye sürüş süresi        mesafe_*.tif, sure_hastane.tif
+    risk      arazi örtüsü (WorldCover), diri faylar (GEM), HAND, kıyı, korunan alan, kısıt   arazi_ortusu.tif, ...
+
+Komut satırı: scripts/il_hazirla.py
+"""
+import math
+import warnings
+
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+import rasterio
+import requests
+from rasterio.features import geometry_mask, rasterize
+from rasterio.merge import merge
+from affine import Affine
+from rasterio.transform import from_origin
+from rasterio.warp import Resampling, reproject
+from rasterio.windows import Window, from_bounds
+from scipy import ndimage
+
+from arazi.config import CRS_GEO, ORTAK_DIR, ROOT, ham_dizini, islenmis_dizini, metrik_crs
+from arazi.iller import il_bilgisi, tm_dilimi
+from arazi.raster import kaydet, oku
+
+PIKSEL = 30                       # m
+YOL_SINIFLARI = ["motorway", "trunk", "primary", "secondary", "tertiary", "motorway_link", "trunk_link", "primary_link"]
+HIZMETLER = {"amenity": ["school", "kindergarten", "university", "hospital", "clinic", "pharmacy"],
+             "shop": ["supermarket"]}
+KATEGORI = {"school": "egitim", "kindergarten": "egitim", "university": "egitim",
+            "hospital": "saglik", "clinic": "saglik", "pharmacy": "saglik", "supermarket": "market"}
+ERISIM_HIZI = 20 / 3.6            # m/sn: pikselden en yakın yol düğümüne (Aşama 3)
+FAY_PAYI = 20_000                 # m: il dışındaki faylar da sayılsın diye ızgara bu kadar genişletilip mesafe ölçülür
+UZAK = 100_000.0                  # m: hiç hedef yoksa (ör. denize kıyısı olmayan ilde kıyı) mesafe değeri
+WC_URL = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{}_Map.tif"
+FAY_URL = ("https://raw.githubusercontent.com/GEMScienceTools/gem-global-active-faults/"
+           "master/geojson/gem_active_faults_harmonized.geojson")
+ADIMLAR = ("sinir", "vektor", "dem", "mesafe", "risk")
+
+
+def _osm():
+    import osmnx as ox
+    from arazi.osm import osm_ayarla
+    osm_ayarla()
+    ox.settings.cache_folder = str(ROOT / "cache")   # notebook'ların önbelleği: notebooks/cache
+    warnings.filterwarnings("ignore", category=FutureWarning)
+    return ox
+
+
+def _sinir_dosyasi(il):
+    return ham_dizini(il) / "sinir.gpkg"
+
+
+def _vektor_dosyasi(il):
+    return islenmis_dizini(il) / "vektor.gpkg"
+
+
+def _kara(il, crs=None) -> gpd.GeoDataFrame:
+    return gpd.read_file(_sinir_dosyasi(il), layer="il_kara").to_crs(crs or metrik_crs(il))
+
+
+def _sorgu_alani(kara: gpd.GeoDataFrame, tampon=1000, sadelestir=200):
+    return kara.buffer(tampon).simplify(sadelestir).to_crs(CRS_GEO).iloc[0]
+
+
+def _bos_degil(gdf: gpd.GeoDataFrame, ad: str, il: str) -> gpd.GeoDataFrame:
+    if gdf.empty:
+        print(f"  ⚠ {il}: '{ad}' katmanı boş")
+    return gdf
+
+
+# --------------------------------------------------------------------------------------
+# 1. İl sınırı ve kara alanı (notebook 00)
+# --------------------------------------------------------------------------------------
+def sinir(il: str):
+    from arazi.osm import kara_alani
+    ox = _osm()
+    bilgi = il_bilgisi(il)
+    sinir_gdf = ox.geocode_to_gdf(bilgi.osm)[["display_name", "geometry"]]
+    kara = gpd.GeoDataFrame({"ad": [f"{bilgi.ad} (kara)"]}, geometry=[kara_alani(sinir_gdf.geometry.iloc[0])],
+                            crs=CRS_GEO)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")              # coğrafi CRS'te ağırlık merkezi uyarısı: dilim seçimi için yeterli
+        oneri = tm_dilimi(kara.union_all().centroid.x)
+    if oneri != bilgi.crs:
+        print(f"  ⚠ {il}: iller.toml'da {bilgi.crs} var, ilin ortası {oneri} dilimine daha yakın")
+    dosya = _sinir_dosyasi(il)
+    dosya.parent.mkdir(parents=True, exist_ok=True)
+    dosya.unlink(missing_ok=True)
+    sinir_gdf.to_file(dosya, layer="il_sinir_osm", driver="GPKG")   # karasuları dahil, resmi idari sınır
+    kara.to_file(dosya, layer="il_kara", driver="GPKG")             # analizde kullanılan kara alanı
+    print(f"  kara alanı {kara.to_crs(bilgi.crs).area.iloc[0] / 1e6:,.0f} km²")
+
+
+# --------------------------------------------------------------------------------------
+# 2. OSM vektör katmanları (notebook 01)
+# --------------------------------------------------------------------------------------
+def vektor(il: str):
+    ox = _osm()
+    crs = metrik_crs(il)
+    kara = _kara(il)
+    kara_geom = kara.geometry.iloc[0]
+    sorgu = _sorgu_alani(kara)
+
+    def indir(etiketler):
+        return ox.features_from_polygon(sorgu, etiketler).to_crs(crs)
+
+    ham = indir({"boundary": "administrative", "admin_level": "6"})
+    ilceler = ham[(ham["admin_level"] == "6") & (ham["boundary"] == "administrative")
+                  & ham.geom_type.isin(["Polygon", "MultiPolygon"])]
+    ilceler = ilceler[ilceler.representative_point().within(kara_geom)]   # komşu illerin ilçelerini at
+    ilceler = ilceler[["name", "geometry"]].rename(columns={"name": "ilce"}).reset_index(drop=True)
+    ilceler["alan_km2"] = ilceler.area / 1e6
+
+    yollar = indir({"highway": YOL_SINIFLARI})
+    yollar = yollar[yollar.geom_type == "LineString"][["highway", "name", "ref", "geometry"]]
+    yollar = gpd.clip(yollar, kara)
+    yollar = yollar[yollar.geom_type.isin(["LineString", "MultiLineString"])]
+    yollar = yollar.explode(index_parts=False).reset_index(drop=True)
+    yollar["uzunluk_km"] = yollar.length / 1000
+    yollar["sinif"] = yollar["highway"].str.replace("_link", "")
+
+    ham = indir(HIZMETLER)
+    hizmetler = ham.reindex(columns=["amenity", "shop", "name", "geometry"]).copy()
+    hizmetler["tur"] = hizmetler["amenity"].fillna(hizmetler["shop"])
+    hizmetler["geometry"] = hizmetler.representative_point()
+    hizmetler = hizmetler[hizmetler.within(kara_geom)]
+    hizmetler = hizmetler[["tur", "name", "geometry"]].reset_index(drop=True)
+    hizmetler["kategori"] = hizmetler["tur"].map(KATEGORI)
+    hizmetler = gpd.sjoin(hizmetler, ilceler[["ilce", "geometry"]], how="left", predicate="within")
+    hizmetler = hizmetler.drop(columns="index_right")
+
+    su = indir({"waterway": ["river", "stream", "canal"]})
+    su = su[su.geom_type == "LineString"][["waterway", "name", "geometry"]]
+    su = gpd.clip(su, kara).explode(index_parts=False).reset_index(drop=True)
+    su = su[su.geom_type == "LineString"]
+    su["uzunluk_km"] = su.length / 1000
+
+    yer = indir({"place": ["city", "town", "suburb", "village"]})
+    yer = yer[yer.geom_type == "Point"][["place", "name", "geometry"]]
+    yer = yer[yer.within(kara_geom)].reset_index(drop=True)
+
+    dosya = _vektor_dosyasi(il)
+    dosya.parent.mkdir(parents=True, exist_ok=True)
+    dosya.unlink(missing_ok=True)
+    katmanlar = {"ilceler": ilceler, "yollar": yollar, "hizmetler": hizmetler, "akarsular": su,
+                 "yerlesimler": yer, "kara": kara}
+    for ad, gdf in katmanlar.items():
+        _bos_degil(gdf, ad, il).to_file(dosya, layer=ad, driver="GPKG")
+    sayim = hizmetler["kategori"].value_counts().to_dict()
+    print(f"  {len(ilceler)} ilçe, {yollar['uzunluk_km'].sum():,.0f} km yol, hizmet {sayim}, "
+          f"{su['uzunluk_km'].sum():,.0f} km akarsu, {len(yer)} yerleşim")
+
+
+# --------------------------------------------------------------------------------------
+# 3. DEM, referans ızgara, eğim, bakı (notebook 02)
+# --------------------------------------------------------------------------------------
+def dem(il: str):
+    from arazi.dem import egim_baki, indir
+    crs = metrik_crs(il)
+    kara = _kara(il)
+    kutu = kara.to_crs(CRS_GEO).total_bounds
+    paftalar = indir(kutu, ORTAK_DIR / "dem")
+    kaynaklar = [rasterio.open(p) for p in paftalar]
+    pay = 0.01
+    mozaik, mozaik_tr = merge(kaynaklar, bounds=(kutu[0] - pay, kutu[1] - pay, kutu[2] + pay, kutu[3] + pay))
+    kaynak_crs = kaynaklar[0].crs
+    for k in kaynaklar:
+        k.close()
+
+    kb = kara.buffer(150).total_bounds   # kenar pikselleri için 150 m pay
+    sol = np.floor(kb[0] / PIKSEL) * PIKSEL
+    ust = np.ceil(kb[3] / PIKSEL) * PIKSEL
+    genislik = int(np.ceil((kb[2] - sol) / PIKSEL))
+    yukseklik = int(np.ceil((ust - kb[1]) / PIKSEL))
+    tr = from_origin(sol, ust, PIKSEL, PIKSEL)
+    z = np.full((yukseklik, genislik), np.nan, dtype="float32")
+    reproject(source=mozaik[0], destination=z, src_transform=mozaik_tr, src_crs=kaynak_crs,
+              dst_transform=tr, dst_crs=crs, resampling=Resampling.bilinear, dst_nodata=np.nan)
+
+    kara_maske = geometry_mask(kara.geometry, out_shape=z.shape, transform=tr, invert=True)
+    egim, baki = egim_baki(z, PIKSEL)
+    hedef = islenmis_dizini(il)
+    hedef.mkdir(parents=True, exist_ok=True)
+    kaydet(hedef / "dem.tif", np.where(kara_maske, z, np.nan), tr, crs)
+    kaydet(hedef / "egim.tif", np.where(kara_maske, np.tan(np.radians(egim)) * 100, np.nan), tr, crs)   # yüzde
+    kaydet(hedef / "baki.tif", np.where(kara_maske, baki, np.nan), tr, crs)
+    print(f"  ızgara {yukseklik} × {genislik} ({PIKSEL} m), {kara_maske.sum():,} kara pikseli")
+
+
+# --------------------------------------------------------------------------------------
+# 4. Mesafeler ve hastaneye sürüş süresi (notebook 03)
+# --------------------------------------------------------------------------------------
+def _izgara(il):
+    z, profil = oku(islenmis_dizini(il) / "dem.tif")
+    return z, profil["transform"], ~np.isnan(z)
+
+
+def _mesafe(geometriler, shape, tr, kara, pay_piksel: int = 0) -> np.ndarray:
+    """Geometrilere her pikselden Öklid mesafe (m). Kara dışı NaN.
+    pay_piksel > 0 ise ızgara her yönde genişletilir: ızgaranın hemen dışındaki nesneler de sayılır."""
+    geometriler = [g for g in geometriler if g is not None and not g.is_empty]
+    if not geometriler:
+        sonuc = np.full(shape, UZAK, dtype="float32")
+    else:
+        p = pay_piksel
+        tr_genis = tr @ Affine.translation(-p, -p)
+        hedef = rasterize(((g, 1) for g in geometriler), out_shape=(shape[0] + 2 * p, shape[1] + 2 * p),
+                          transform=tr_genis, fill=0, dtype="uint8")
+        if not hedef.any():
+            sonuc = np.full(shape, UZAK, dtype="float32")
+        else:
+            sonuc = ndimage.distance_transform_edt(hedef == 0, sampling=tr.a)
+            sonuc = sonuc[p:p + shape[0], p:p + shape[1]].astype("float32")
+    sonuc[~kara] = np.nan
+    return sonuc
+
+
+def mesafe(il: str):
+    ox = _osm()
+    import networkx as nx
+    from scipy.spatial import cKDTree
+    crs = metrik_crs(il)
+    z, tr, kara = _izgara(il)
+    v = _vektor_dosyasi(il)
+    yollar = gpd.read_file(v, layer="yollar")
+    hizmetler = gpd.read_file(v, layer="hizmetler")
+    yerlesimler = gpd.read_file(v, layer="yerlesimler")
+    kara_gdf = gpd.read_file(v, layer="kara")
+
+    def m(gdf):
+        return _mesafe(gdf.geometry, z.shape, tr, kara)
+
+    merkezler = yerlesimler[yerlesimler["place"].isin(["city", "town"])]
+    mesafeler = {
+        "yol": m(yollar),
+        "arter": m(yollar[yollar["sinif"].isin(["motorway", "trunk", "primary"])]),
+        "egitim": m(hizmetler[hizmetler["kategori"] == "egitim"]),
+        "saglik": m(hizmetler[hizmetler["kategori"] == "saglik"]),
+        "market": m(hizmetler[hizmetler["kategori"] == "market"]),
+        "merkez": m(merkezler),
+    }
+
+    # Hastaneye yol ağı üzerinden sürüş süresi
+    graf_dosyasi = islenmis_dizini(il) / "yol_agi.graphml"
+    if graf_dosyasi.exists():
+        G = ox.load_graphml(graf_dosyasi)
+    else:
+        sorgu = kara_gdf.buffer(3000).simplify(300).to_crs(CRS_GEO).iloc[0]   # sınır ötesi yolları da al
+        G = ox.graph_from_polygon(sorgu, network_type="drive")
+        G = ox.add_edge_speeds(G)
+        G = ox.add_edge_travel_times(G)
+        ox.save_graphml(G, graf_dosyasi)
+    G = ox.project_graph(G, to_crs=crs)
+    dugumler, _ = ox.graph_to_gdfs(G)
+    hastaneler = hizmetler[hizmetler["tur"] == "hospital"]
+    if hastaneler.empty:
+        raise RuntimeError(f"{il}: OSM'de hastane yok, sürüş süresi hesaplanamıyor")
+    kaynak = set(ox.distance.nearest_nodes(G, hastaneler.geometry.x, hastaneler.geometry.y))
+    sure_sn = nx.multi_source_dijkstra_path_length(G.reverse(copy=False), kaynak, weight="travel_time")
+    dugumler["hastane_dk"] = dugumler.index.map(sure_sn).astype(float) / 60
+    ulasilan = dugumler[np.isfinite(dugumler["hastane_dk"])]
+    agac = cKDTree(np.c_[ulasilan.geometry.x, ulasilan.geometry.y])
+    satir, sutun = np.nonzero(kara)
+    x = tr.c + (sutun + 0.5) * tr.a
+    y = tr.f + (satir + 0.5) * tr.e
+    erisim_m, en_yakin = agac.query(np.c_[x, y])
+    sure = np.full(z.shape, np.nan, dtype="float32")
+    sure[satir, sutun] = ulasilan["hastane_dk"].to_numpy()[en_yakin] + erisim_m / ERISIM_HIZI / 60
+
+    hedef = islenmis_dizini(il)
+    for ad, dizi in mesafeler.items():
+        kaydet(hedef / f"mesafe_{ad}.tif", dizi, tr, crs)
+    kaydet(hedef / "sure_hastane.tif", sure, tr, crs)
+    print(f"  {len(hastaneler)} hastane, {len(dugumler):,} yol düğümü, medyan sürüş "
+          f"{np.nanmedian(sure):.0f} dk")
+
+
+# --------------------------------------------------------------------------------------
+# 5. Arazi örtüsü, risk ve kısıtlar (notebook 04)
+# --------------------------------------------------------------------------------------
+def wc_paftalari(kutu) -> list[str]:
+    """WorldCover 3°×3°'lik paftaları: adı sol alt köşe, ör. N39E027."""
+    w, s, e, n = kutu
+    return [f"N{enlem:02d}E{boylam:03d}"
+            for enlem in range(math.floor(s / 3) * 3, math.ceil(n / 3) * 3, 3)
+            for boylam in range(math.floor(w / 3) * 3, math.ceil(e / 3) * 3, 3)]
+
+
+def arazi_ortusu(kutu, shape, tr, crs) -> np.ndarray:
+    arazi = np.zeros(shape, dtype="uint8")
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
+        for pafta in wc_paftalari(kutu):
+            with rasterio.open("/vsicurl/" + WC_URL.format(pafta)) as src:
+                pencere = from_bounds(kutu[0] - 0.01, kutu[1] - 0.01, kutu[2] + 0.01, kutu[3] + 0.01, src.transform)
+                pencere = pencere.round_offsets().round_lengths().intersection(Window(0, 0, src.width, src.height))
+                veri = src.read(1, window=pencere)
+                parca = np.zeros(shape, dtype="uint8")
+                reproject(veri, parca, src_transform=src.window_transform(pencere), src_crs=src.crs,
+                          dst_transform=tr, dst_crs=crs, resampling=Resampling.mode, src_nodata=0, dst_nodata=0)
+                arazi = np.where(arazi == 0, parca, arazi)
+    return arazi
+
+
+def faylar(kutu, crs) -> gpd.GeoDataFrame:
+    dosya = ORTAK_DIR / "faylar" / "gem_active_faults.geojson"
+    if not dosya.exists():
+        dosya.parent.mkdir(parents=True, exist_ok=True)
+        dosya.write_bytes(requests.get(FAY_URL, timeout=120).content)
+    f = gpd.read_file(dosya, bbox=tuple(np.asarray(kutu) + np.array([-0.5, -0.5, 0.5, 0.5]))).to_crs(crs)
+    f["kayma_mm_yil"] = pd.to_numeric(f["net_slip_rate"].str.strip("()").str.split(",").str[0], errors="coerce")
+    return f
+
+
+def risk(il: str):
+    ox = _osm()
+    from osmnx._errors import InsufficientResponseError
+    crs = metrik_crs(il)
+    z, tr, kara = _izgara(il)
+    v = _vektor_dosyasi(il)
+    kara_gdf = gpd.read_file(v, layer="kara")
+    akarsular = gpd.read_file(v, layer="akarsular")
+    kutu = kara_gdf.to_crs(CRS_GEO).total_bounds
+
+    arazi = arazi_ortusu(kutu, z.shape, tr, crs)
+    arazi[~kara] = 0
+
+    fay = faylar(kutu, crs)
+    mesafe_fay = _mesafe(fay.geometry, z.shape, tr, kara, pay_piksel=FAY_PAYI // PIKSEL)
+
+    dere = rasterize(((g, 1) for g in akarsular.geometry), out_shape=z.shape, transform=tr, fill=0, dtype="uint8")
+    dere = (dere == 1) & kara
+    if dere.any():
+        mesafe_akarsu, (si, sj) = ndimage.distance_transform_edt(~dere, sampling=tr.a, return_indices=True)
+        mesafe_akarsu = mesafe_akarsu.astype("float32")
+        hand = np.clip(z - z[si, sj], 0, None).astype("float32")
+    else:
+        mesafe_akarsu = np.full(z.shape, UZAK, dtype="float32")
+        hand = np.full(z.shape, 100.0, dtype="float32")
+    mesafe_akarsu[~kara] = np.nan
+    hand[~kara] = np.nan
+
+    il_sinir = gpd.read_file(_sinir_dosyasi(il), layer="il_sinir_osm").to_crs(crs)
+    deniz = rasterize(((g, 1) for g in il_sinir.geometry), out_shape=z.shape, transform=tr, fill=0, dtype="uint8")
+    deniz = (deniz == 1) & ~kara
+    if il_sinir.union_all().difference(kara_gdf.union_all()).area < 1e6:   # denize kıyısı yok
+        deniz[:] = False
+    mesafe_kiyi = (ndimage.distance_transform_edt(~deniz, sampling=tr.a).astype("float32") if deniz.any()
+                   else np.full(z.shape, UZAK, dtype="float32"))
+    mesafe_kiyi[~kara] = np.nan
+
+    try:
+        korunan = ox.features_from_polygon(_sorgu_alani(kara_gdf), {"boundary": ["protected_area", "national_park"],
+                                                                    "leisure": "nature_reserve"}).to_crs(crs)
+        korunan = korunan[korunan.geom_type.isin(["Polygon", "MultiPolygon"])]
+        korunan = korunan.reindex(columns=["name", "protection_title", "geometry"])
+        korunan = korunan[~korunan["protection_title"].fillna("").str.contains("Özel Çevre Koruma")]
+    except InsufficientResponseError:          # ilde OSM'de korunan alan yok
+        korunan = gpd.GeoDataFrame(columns=["name", "protection_title", "geometry"], geometry="geometry", crs=crs)
+    korunan_r = (rasterize(((g, 1) for g in korunan.geometry), out_shape=z.shape, transform=tr, fill=0,
+                           dtype="uint8") == 1) if len(korunan) else np.zeros(z.shape, bool)
+
+    kisit = np.zeros(z.shape, dtype="uint8")
+    kisit[(mesafe_kiyi <= 50) & kara] = 3
+    kisit[korunan_r & kara] = 2
+    kisit[np.isin(arazi, [80, 90])] = 1   # en son yazılan baskın gelir
+
+    hedef = islenmis_dizini(il)
+    kaydet(hedef / "arazi_ortusu.tif", arazi, tr, crs, nodata=0, dtype="uint8")
+    kaydet(hedef / "kisit.tif", np.where(kara, kisit, 255), tr, crs, nodata=255, dtype="uint8")
+    kaydet(hedef / "mesafe_fay.tif", mesafe_fay, tr, crs)
+    kaydet(hedef / "mesafe_akarsu.tif", mesafe_akarsu, tr, crs)
+    kaydet(hedef / "hand.tif", hand, tr, crs)
+    kaydet(hedef / "mesafe_kiyi.tif", mesafe_kiyi, tr, crs)
+    fay[["slip_type", "kayma_mm_yil", "geometry"]].to_file(v, layer="faylar", driver="GPKG")
+    korunan.to_file(v, layer="korunan_alanlar", driver="GPKG")
+    pk = tr.a ** 2 / 1e6
+    print(f"  {len(fay)} fay parçası (faya ≤2 km: {np.sum(mesafe_fay <= 2000) * pk:,.0f} km²), "
+          f"kısıtlı {np.sum(kisit > 0) * pk:,.0f} km², kıyı {'var' if deniz.any() else 'yok'}")

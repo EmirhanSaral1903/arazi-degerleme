@@ -1,0 +1,18 @@
+# Analizi yapılan iller. Yeni il eklemek için bir bölüm ekle ve
+#     uv run python scripts/il_hazirla.py <kod>
+# çalıştır (bkz. docs/10_coklu_il.md).
+#
+# ad    : arayüzde görünen ad
+# osm   : OpenStreetMap'teki resmi adı (il sınırı bununla bulunur)
+# bolge : coğrafi bölge (arayüzde gruplama için)
+# crs   : metrik koordinat sistemi. TUREF/TM 3°'lik dilimler: ilin ortası hangi merkez meridyene
+#         (27, 30, 33, 36, 39, 42°D) en yakınsa o. arazi.iller.tm_dilimi(boylam) hesaplar.
+#         5253 TM27 · 5254 TM30 · 5255 TM33 · 5256 TM36 · 5257 TM39 · 5258 TM42
+# ornek : (isteğe bağlı) arayüzdeki koordinat formunun ilk değeri [enlem, boylam]
+
+[kocaeli]
+ad = "Kocaeli"
+osm = "Kocaeli, Türkiye"
+bolge = "Marmara"
+crs = "EPSG:5254"
+ornek = [40.8448, 29.4080]   # Çayırova platosu

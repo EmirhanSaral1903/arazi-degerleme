@@ -8,7 +8,7 @@ import pytest
 from arazi.dogrulama import auc, kisitsiz_puan, roc_egrisi, sinif_sikligi, yakalama
 from arazi.mcda import SENARYOLAR
 
-DOGRULAMA_JSON = Path(__file__).resolve().parents[1] / "web" / "katmanlar" / "dogrulama.json"
+DOGRULAMA_JSON = Path(__file__).resolve().parents[1] / "web" / "iller" / "kocaeli" / "katmanlar" / "dogrulama.json"
 
 
 def test_auc_uc_durumlar():

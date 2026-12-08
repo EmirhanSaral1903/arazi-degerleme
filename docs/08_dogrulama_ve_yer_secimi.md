@@ -24,21 +24,15 @@ arası 5 yılda bir. Kocaeli tek bir karoya (R5_C21) düşüyor.
 ### Veriyi indirme
 
 ```bash
-mkdir -p data/raw/ghsl && cd data/raw/ghsl
-B=https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_BUILT_S_GLOBE_R2023A
-for E in 2000 2020; do
-  N=GHS_BUILT_S_E${E}_GLOBE_R2023A_54009_100_V1_0_R5_C21
-  curl -O $B/GHS_BUILT_S_E${E}_GLOBE_R2023A_54009_100/V1-0/tiles/$N.zip && unzip -o $N.zip -d e$E
-done
-cd ../../..
-uv run python scripts/dogrulama.py
+uv run python scripts/dogrulama.py kocaeli   # ilin GHSL karoları data/ortak/ghsl'de yoksa indirilir
 ```
 
 Karo numarası: Mollweide (ESRI:54009) koordinatından `sütun = (x + 18.041.000) // 1.000.000 + 1`,
-`satır = (9.000.000 − y) // 1.000.000 + 1`. Kocaeli'nin iki köşesi de R5_C21'e düşüyor.
+`satır = (9.000.000 − y) // 1.000.000 + 1`. Kocaeli'nin iki köşesi de R5_C21'e düşüyor. Betik ilin ızgarasının
+kenarlarını Mollweide'ye çevirip karoları kendisi bulur. İki karoya düşen illerde ikisini de okur.
 
 Betik GHSL'yi 30 m'lik model ızgarasına (TM30) taşır, ölçüleri hesaplar ve
-`web/katmanlar/dogrulama.json` (web arayüzündeki ✅ Doğrulama sekmesi) ile `docs/img/dogrulama.png`'yi yazar.
+`web/iller/kocaeli/katmanlar/dogrulama.json` (web arayüzündeki ✅ Doğrulama sekmesi) ile `docs/img/dogrulama_kocaeli.png`'yi yazar.
 Ham veri repoya girmez, JSON girer. Böylece web arayüzü ve testler GHSL'siz çalışır.
 
 ### Tanımlar
@@ -65,7 +59,7 @@ da aynı nedenle (bugünkü arazi örtüsünden geliyor) kullanılmadı.
 
 ### Sonuçlar
 
-![Doğrulama](img/dogrulama.png)
+![Doğrulama](img/dogrulama_kocaeli.png)
 
 | Senaryo | AUC | En iyi %20'lik alanın yakaladığı | Olay sayısı |
 |---|---|---|---|

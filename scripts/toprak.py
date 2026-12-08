@@ -10,7 +10,7 @@ Bu katmanlar tarım modeline kriter olarak denendi ama eklenmedi: Kocaeli'de 250
 neredeyse tekdüze gösteriyor ve tarım arazisini ayırt etmiyor (bkz. docs/08_dogrulama_ve_yer_secimi.md, "Toprak deneyi").
 Deneyi scripts/dogrulama.py yeniden üretir.
 
-Çıktı (data/processed/, repoya girmez):
+Çıktı (data/kocaeli/processed/, repoya girmez):
     toprak_ph.tif    pH (su ile)
     toprak_kil.tif   kil, %
     toprak_soc.tif   organik karbon, g/kg
@@ -21,11 +21,11 @@ import rasterio
 from rasterio.warp import Resampling, reproject
 from scipy import ndimage
 
-from arazi.config import DATA_DIR
+from arazi.config import islenmis_dizini
 from arazi.raster import oku
 
 KAYNAK = "/vsicurl/https://files.isric.org/soilgrids/latest/data/{ozellik}/{ozellik}_{derinlik}_mean.vrt"
-HEDEF = DATA_DIR / "processed"
+HEDEF = islenmis_dizini("kocaeli")   # deney yalnızca Kocaeli için yapıldı
 
 # 0–30 cm: üç katmanın kalınlığa göre ağırlıklı ortalaması (bitki köklerinin çoğu burada)
 DERINLIKLER = {"0-5cm": 5, "5-15cm": 10, "15-30cm": 15}

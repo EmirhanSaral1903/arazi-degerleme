@@ -16,7 +16,7 @@ from typing import Callable
 
 import numpy as np
 
-from arazi.config import PROCESSED_DIR
+from arazi.config import veri_dizini, web_dizini
 
 # --------------------------------------------------------------------------------------
 # Katmanlar: Aşama 2–4'te üretilen rasterlar
@@ -38,8 +38,8 @@ KATMANLAR = {
 }
 
 
-def katman_yolu(ad: str):
-    return PROCESSED_DIR / KATMANLAR[ad]
+def katman_yolu(ad: str, il: str | None = None):
+    return veri_dizini(il) / KATMANLAR[ad]
 
 
 # --------------------------------------------------------------------------------------
@@ -200,21 +200,27 @@ for _s in SENARYOLAR.values():
     agirliklari_hesapla(_s)
 
 
-# Veriden öğrenilen ağırlıklar (scripts/dogrulama.py üretir): {senaryo: {kriter: ağırlık}}
-VERI_AGIRLIK_DOSYASI = Path(__file__).with_name("veri_agirliklari.json")
-VERI_AGIRLIKLARI = (json.loads(VERI_AGIRLIK_DOSYASI.read_text(encoding="utf-8"))
-                    if VERI_AGIRLIK_DOSYASI.exists() else {})
+# Veriden öğrenilen ağırlıklar (scripts/dogrulama.py üretir, ile özgü): {senaryo: {kriter: ağırlık}}
+def veri_agirlik_dosyasi(il: str | None = None) -> Path:
+    return web_dizini(il) / "veri_agirliklari.json"
+
+
+def veri_agirliklari(il: str | None = None) -> dict:
+    dosya = veri_agirlik_dosyasi(il)
+    return json.loads(dosya.read_text(encoding="utf-8")) if dosya.exists() else {}
+
+
 VERI_ANAHTARI = "_veri"   # onemler sözlüğünde bu anahtar varsa AHP yerine öğrenilen ağırlıklar kullanılır
 
 
-def onemlerden_agirliklar(senaryo: Senaryo, onemler: dict) -> tuple[dict, float | None]:
+def onemlerden_agirliklar(senaryo: Senaryo, onemler: dict, il: str | None = None) -> tuple[dict, float | None]:
     """Kullanıcının verdiği önem puanlarıyla (1–9) AHP ağırlıkları ve CR. Verilmeyen kriter varsayılan önemini korur.
 
-    onemler = {"_veri": 1} ise veriden öğrenilen ağırlıklar döner (CR yok: AHP kullanılmadı).
+    onemler = {"_veri": 1} ise ilin veriden öğrenilen ağırlıkları döner (CR yok: AHP kullanılmadı).
     Senaryonun kendisini değiştirmez (web arayüzündeki "ne olurdu?" denemeleri için).
     """
     if onemler.get(VERI_ANAHTARI):
-        return dict(VERI_AGIRLIKLARI[senaryo.ad]), None
+        return dict(veri_agirliklari(il)[senaryo.ad]), None
     w, cr = ahp(ikili_matris([onemler.get(k.ad, k.onem) for k in senaryo.kriterler]))
     return {k.ad: float(wi) for k, wi in zip(senaryo.kriterler, w)}, float(cr)
 

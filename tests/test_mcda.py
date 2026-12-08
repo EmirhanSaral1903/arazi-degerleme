@@ -131,13 +131,13 @@ def test_kararlilik_orani_uc_durumlar():
 
 
 def test_veriden_ogrenilen_agirliklar():
-    from arazi.mcda import VERI_AGIRLIKLARI, VERI_ANAHTARI
-    assert set(VERI_AGIRLIKLARI) == {"konut", "tarim"}
-    for ad, w in VERI_AGIRLIKLARI.items():
+    from arazi.mcda import VERI_ANAHTARI, veri_agirliklari
+    assert set(veri_agirliklari("kocaeli")) == {"konut", "tarim"}
+    for ad, w in veri_agirliklari("kocaeli").items():
         s = SENARYOLAR[ad]
         assert set(w) == {k.ad for k in s.kriterler} and sum(w.values()) == pytest.approx(1)
         assert w["arazi"] == pytest.approx(s.agirliklar["arazi"])     # öğrenilmedi, uzman değerinde sabit
-        w2, cr = onemlerden_agirliklar(s, {VERI_ANAHTARI: 1})
+        w2, cr = onemlerden_agirliklar(s, {VERI_ANAHTARI: 1}, il="kocaeli")
         assert w2 == w and cr is None
 
 

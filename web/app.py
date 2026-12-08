@@ -1,4 +1,4 @@
-"""Kocaeli Arazi Uygunluk Analizi – web arayüzü (Aşama 7).
+"""Arazi Uygunluk Analizi – web arayüzü (Aşama 7; birden fazla il: Aşama 10).
 
 Yerelde çalıştırma:
     uv sync --extra web
@@ -6,7 +6,7 @@ Yerelde çalıştırma:
 
 Haritaya tıklayınca o noktanın, poligon çizince o parselin uygunluk raporu çıkar.
 Arka planda Aşama 5-6'daki modelin aynısı (src/arazi/mcda.py, sorgu.py) çalışır.
-Veri: web/veri (küçültülmüş paket, bkz. scripts/web_veri.py).
+Veri: web/iller/<il>/ (küçültülmüş paket, bkz. scripts/web_veri.py). Kenar çubuğundaki il seçimi paketi değiştirir.
 """
 import base64
 import json
@@ -16,14 +16,14 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent
-os.environ.setdefault("ARAZI_VERI_DIR", str(WEB / "veri"))
+os.environ["ARAZI_KAYNAK"] = "web"   # model katmanları web/iller/<il>/veri'den okunur
 sys.path.insert(0, str(ROOT / "src"))  # bulutta paket kurulmadan 'arazi' modülünü bulabilmek için
 
 # Streamlit Cloud yeni commit'i çekince sadece app.py'yi yeniden çalıştırır. src/arazi altındaki modüller
 # süreçte eski halleriyle kalır (yeni fonksiyonlar "ImportError" verir) ve st.cache_data eski sonuçları/katmanları
 # vermeye devam eder. Model veya katman dosyaları değiştiyse modülleri bir kez at ve önbellekleri temizle.
-_arazi_surum = max(f.stat().st_mtime for f in [*(ROOT / "src" / "arazi").glob("*.py"), *(ROOT / "src" / "arazi").glob("*.json"),
-                                                *(WEB / "katmanlar").iterdir()])
+_arazi_surum = max(f.stat().st_mtime for f in [*(ROOT / "src" / "arazi").glob("*.py"), *(ROOT / "src" / "arazi").glob("*.toml"),
+                                                *(WEB / "iller").glob("*/katmanlar/*"), *(WEB / "iller").glob("*/*.json")])
 _onbellegi_temizle = getattr(sys, "_arazi_surum", None) not in (None, _arazi_surum)
 if getattr(sys, "_arazi_surum", None) != _arazi_surum:
     for _ad in [m for m in sys.modules if m == "arazi" or m.startswith("arazi.")]:
@@ -43,8 +43,10 @@ from streamlit_folium import st_folium  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
-from arazi.mcda import (KATMANLAR, SENARYOLAR, VERI_AGIRLIKLARI, VERI_ANAHTARI, kararlilik_haritasi,  # noqa: E402
-                        katman_yolu, onemlerden_agirliklar, uygunluk)
+from arazi.config import web_dizini  # noqa: E402
+from arazi.iller import il_bilgisi, iller  # noqa: E402
+from arazi.mcda import (KATMANLAR, SENARYOLAR, VERI_ANAHTARI, kararlilik_haritasi, katman_yolu,  # noqa: E402
+                        onemlerden_agirliklar, uygunluk, veri_agirliklari)
 from arazi.pdf_rapor import pdf_rapor  # noqa: E402
 from arazi.raster import oku  # noqa: E402
 from arazi.sorgu import (KapsamDisi, alan_sorgula, csv_tablosu, kararlilik, kriter_tablosu,  # noqa: E402
@@ -53,7 +55,6 @@ from arazi.webharita import png_bayt, renklendir, web_izgarasi, webe_tasi  # noq
 from arazi.yer_bul import uygun_alanlari_bul  # noqa: E402
 
 GITHUB = "https://github.com/EmirhanSaral1903/arazi-degerleme"
-MERKEZ = (40.85, 29.85)
 HARF_HTML = ('<div style="background:#7b3294;color:white;font-weight:bold;border-radius:50%;width:24px;height:24px;'
              'line-height:20px;text-align:center;border:2px solid white;box-shadow:0 0 3px #000">{}</div>')
 HARFLER = "ABC"
@@ -63,7 +64,7 @@ SIRA_HTML = (f'<div style="background:{BUL_RENK};color:white;font-weight:bold;bo
 SINIF_RENK = {"Çok uygun": "#1a9850", "Uygun": "#91cf60", "Orta": "#fee08b", "Düşük": "#fc8d59",
               "Uygun değil": "#d73027", "Kısıtlı": "#969696"}
 
-st.set_page_config(page_title="Kocaeli Arazi Uygunluk Analizi", page_icon="🗺️", layout="wide")
+st.set_page_config(page_title="Arazi Uygunluk Analizi", page_icon="🗺️", layout="wide")
 if _onbellegi_temizle:
     st.cache_data.clear()
     st.cache_resource.clear()
@@ -73,127 +74,149 @@ if _onbellegi_temizle:
 # Veri (önbellekli)
 # --------------------------------------------------------------------------------------
 @st.cache_data
-def katman_bilgisi() -> dict:
-    return json.loads((WEB / "katmanlar" / "katmanlar.json").read_text(encoding="utf-8"))
+def katman_bilgisi(il: str) -> dict:
+    return json.loads((web_dizini(il) / "katmanlar" / "katmanlar.json").read_text(encoding="utf-8"))
 
 
 @st.cache_data
-def png_data_url(dosya: str) -> str:
-    veri = (WEB / "katmanlar" / dosya).read_bytes()
+def png_data_url(il: str, dosya: str) -> str:
+    veri = (web_dizini(il) / "katmanlar" / dosya).read_bytes()
     return "data:image/png;base64," + base64.b64encode(veri).decode()
 
 
+@st.cache_resource
+def ilceler_gdf(il: str, crs: str) -> gpd.GeoDataFrame:
+    return gpd.read_file(web_dizini(il) / "veri" / "vektor.gpkg", layer="ilceler").to_crs(crs)
+
+
 @st.cache_data
-def ilce_geojson() -> str:
-    ilceler = gpd.read_file(WEB / "veri" / "kocaeli_vektor.gpkg", layer="ilceler").to_crs("EPSG:4326")
-    return ilceler[["ilce", "geometry"]].to_json()
+def ilce_geojson(il: str) -> str:
+    return ilceler_gdf(il, "EPSG:4326")[["ilce", "geometry"]].to_json()
 
 
-@st.cache_resource(show_spinner="Harita katmanları yükleniyor (ilk seferde ~10 sn)...")
-def web_katmanlari() -> dict:
+@st.cache_resource(show_spinner="Harita katmanları yükleniyor (ilk seferde ~10 sn)...", max_entries=3)
+def web_katmanlari(il: str) -> dict:
     """13 katmanın web ızgarasındaki (EPSG:3857, 80 m) hali. Özel ağırlıklı harita bunlardan anlık hesaplanır."""
-    return {ad: webe_tasi(*oku(katman_yolu(ad))) for ad in KATMANLAR}
+    return {ad: webe_tasi(*oku(katman_yolu(ad, il))) for ad in KATMANLAR}
+
+
+def _agirlik(il: str, senaryo: str, onemler_json: str) -> dict:
+    return onemlerden_agirliklar(SENARYOLAR[senaryo], json.loads(onemler_json), il)[0]
 
 
 @st.cache_data(max_entries=20, show_spinner="Harita yeni ağırlıklarla hesaplanıyor...")
-def ozel_png_data_url(senaryo: str, onemler_json: str) -> str:
-    agirliklar, _ = onemlerden_agirliklar(SENARYOLAR[senaryo], json.loads(onemler_json))
-    puan = uygunluk(SENARYOLAR[senaryo], web_katmanlari(), agirliklar)
+def ozel_png_data_url(il: str, senaryo: str, onemler_json: str) -> str:
+    puan = uygunluk(SENARYOLAR[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json))
     return "data:image/png;base64," + base64.b64encode(png_bayt(puan)).decode()
 
 
 @st.cache_data(max_entries=20, show_spinner="Kararlılık haritası yeni ağırlıklarla hesaplanıyor (200 deneme)...")
-def ozel_kararlilik_data_url(senaryo: str, onemler_json: str) -> str:
-    agirliklar, _ = onemlerden_agirliklar(SENARYOLAR[senaryo], json.loads(onemler_json))
-    oran = kararlilik_haritasi(SENARYOLAR[senaryo], web_katmanlari(), agirliklar)
+def ozel_kararlilik_data_url(il: str, senaryo: str, onemler_json: str) -> str:
+    oran = kararlilik_haritasi(SENARYOLAR[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json))
     return "data:image/png;base64," + base64.b64encode(png_bayt(oran, kararlilik=True)).decode()
 
 
 @st.cache_resource
-def pdf_altlik():
-    """PDF'teki küçük haritalar için web ızgarası dönüşümü ve ilçe sınırları (EPSG:3857)."""
-    with rasterio.open(katman_yolu("egim")) as src:
-        tr, _, _ = web_izgarasi(src.profile)
-    ilceler = gpd.read_file(WEB / "veri" / "kocaeli_vektor.gpkg", layer="ilceler").to_crs("EPSG:3857")
-    return tr, ilceler
+def web_donusumu(il: str):
+    """Web ızgarasının (EPSG:3857, 80 m) dönüşümü ve boyutu."""
+    with rasterio.open(katman_yolu("egim", il)) as src:
+        return web_izgarasi(src.profile)
 
 
 @st.cache_data(max_entries=10, show_spinner=False)
-def harita_rgba(senaryo: str, onemler_json: str) -> np.ndarray:
+def harita_rgba(il: str, senaryo: str, onemler_json: str) -> np.ndarray:
     """Uygunluk katmanı RGBA dizisi: varsayılan ağırlıkta hazır PNG, özel ağırlıkta anlık hesap."""
-    onemler = json.loads(onemler_json)
-    if not onemler:
-        return np.array(Image.open(WEB / "katmanlar" / f"uygunluk_{senaryo}.png"))
-    agirliklar, _ = onemlerden_agirliklar(SENARYOLAR[senaryo], onemler)
-    return renklendir(uygunluk(SENARYOLAR[senaryo], web_katmanlari(), agirliklar))
+    if not json.loads(onemler_json):
+        return np.array(Image.open(web_dizini(il) / "katmanlar" / f"uygunluk_{senaryo}.png"))
+    return renklendir(uygunluk(SENARYOLAR[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json)))
 
 
 @st.cache_data(max_entries=20, show_spinner="PDF hazırlanıyor...")
-def pdf_bayt(secim: tuple, ozel_json: str) -> bytes:
-    sonuc = hesapla(secim, ozel_json)
+def pdf_bayt(il: str, secim: tuple, ozel_json: str) -> bytes:
+    sonuc = hesapla(secim, ozel_json, il)
     ozel = json.loads(ozel_json)
-    rgba = {ad: harita_rgba(ad, json.dumps(ozel.get(ad, {}), sort_keys=True)) for ad in SENARYOLAR}
-    tr, ilceler = pdf_altlik()
-    return pdf_rapor(sonuc, secim, rgba, tr, ilceler, [ozel_etiket(a, ozel) for a in ozel])
+    rgba = {ad: harita_rgba(il, ad, json.dumps(ozel.get(ad, {}), sort_keys=True)) for ad in SENARYOLAR}
+    tr, _, _ = web_donusumu(il)
+    return pdf_rapor(sonuc, secim, rgba, tr, ilceler_gdf(il, "EPSG:3857"), [ozel_etiket(a, ozel) for a in ozel])
 
 
 @st.cache_resource
-def ilce_izgarasi():
+def ilce_izgarasi(il: str):
     """Web ızgarasında ilçe kodları (0 = il dışı, i = adlar[i - 1]). Alan bulmada ilçe filtresi ve etiketi için."""
     from rasterio.features import rasterize
-    with rasterio.open(katman_yolu("egim")) as src:
-        tr, w, h = web_izgarasi(src.profile)
-    ilceler = gpd.read_file(WEB / "veri" / "kocaeli_vektor.gpkg", layer="ilceler").to_crs("EPSG:3857")
+    tr, w, h = web_donusumu(il)
+    ilceler = ilceler_gdf(il, "EPSG:3857")
     kod = rasterize([(g, i + 1) for i, g in enumerate(ilceler.geometry)], out_shape=(h, w), transform=tr, dtype="uint8")
     return tr, kod, list(ilceler["ilce"])
 
 
 @st.cache_data(max_entries=6, show_spinner="Puan haritası hesaplanıyor...")
-def puan_izgarasi(senaryo: str, onemler_json: str) -> np.ndarray:
-    agirliklar, _ = onemlerden_agirliklar(SENARYOLAR[senaryo], json.loads(onemler_json))
-    return uygunluk(SENARYOLAR[senaryo], web_katmanlari(), agirliklar)
+def puan_izgarasi(il: str, senaryo: str, onemler_json: str) -> np.ndarray:
+    return uygunluk(SENARYOLAR[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json))
 
 
 @st.cache_data(max_entries=30, show_spinner="En uygun alanlar aranıyor...")
-def alan_bul(senaryo: str, onemler_json: str, ilce: str | None, esik: int, min_ha: float, n: int, sirala: str) -> list:
-    tr, kod, adlar = ilce_izgarasi()
+def alan_bul(il: str, senaryo: str, onemler_json: str, ilce: str | None, esik: int, min_ha: float, n: int,
+             sirala: str) -> list:
+    tr, kod, adlar = ilce_izgarasi(il)
     bolge = None if ilce is None else kod == adlar.index(ilce) + 1
     return [dict(sira=a.sira, wkt=a.wkt, alan_ha=a.alan_ha, ort_puan=a.ort_puan, en_az_puan=a.en_az_puan,
                  ilce=a.ilce, enlem=a.enlem, boylam=a.boylam)
-            for a in uygun_alanlari_bul(puan_izgarasi(senaryo, onemler_json), tr, "EPSG:3857", esik=esik,
+            for a in uygun_alanlari_bul(puan_izgarasi(il, senaryo, onemler_json), tr, "EPSG:3857", esik=esik,
                                         min_ha=min_ha, n=n, bolge=bolge, ilce_kodlari=kod, ilce_adlari=adlar,
                                         sirala=sirala)]
 
 
 @st.cache_data
-def dogrulama_bilgisi() -> dict:
-    dosya = WEB / "katmanlar" / "dogrulama.json"
+def dogrulama_bilgisi(il: str) -> dict:
+    dosya = web_dizini(il) / "katmanlar" / "dogrulama.json"
     return json.loads(dosya.read_text(encoding="utf-8")) if dosya.exists() else {}
 
 
-def _agirliklar(ozel_json: str) -> dict:
+def _agirliklar(ozel_json: str, il: str) -> dict:
     """{senaryo: {kriter: önem}} JSON'u → {senaryo: {kriter: ağırlık}}."""
-    return {ad: onemlerden_agirliklar(SENARYOLAR[ad], o)[0] for ad, o in json.loads(ozel_json).items()}
+    return {ad: onemlerden_agirliklar(SENARYOLAR[ad], o, il)[0] for ad, o in json.loads(ozel_json).items()}
 
 
 @st.cache_data(show_spinner=False)
-def nokta(enlem: float, boylam: float, ozel_json: str = "{}"):
-    return nokta_sorgula(enlem, boylam, _agirliklar(ozel_json))
+def nokta(il: str, enlem: float, boylam: float, ozel_json: str = "{}"):
+    return nokta_sorgula(enlem, boylam, _agirliklar(ozel_json, il), il=il)
 
 
 @st.cache_data(show_spinner=False)
-def alan(wkt: str, ozel_json: str = "{}"):
-    return alan_sorgula(wkt, agirliklar=_agirliklar(ozel_json))
+def alan(il: str, wkt: str, ozel_json: str = "{}"):
+    return alan_sorgula(wkt, agirliklar=_agirliklar(ozel_json, il), il=il)
 
 
-def hesapla(secim: tuple, ozel_json: str):
-    return nokta(*secim[1], ozel_json) if secim[0] == "nokta" else alan(secim[1], ozel_json)
+def hesapla(secim: tuple, ozel_json: str, il: str | None = None):
+    il = il or IL
+    return nokta(il, *secim[1], ozel_json) if secim[0] == "nokta" else alan(il, secim[1], ozel_json)
 
 
 def secim_adi(secim: tuple, sonuc) -> str:
     if secim[0] == "nokta":
         return f"📍 {sonuc.ilce or '—'} ({secim[1][0]:.4f}, {secim[1][1]:.4f})"
     return f"⬟ {sonuc.ilce or '—'} parseli ({sonuc.alan_m2 / 1e4:,.1f} ha)"
+
+
+def _merkez(bilgi: dict) -> tuple[float, float]:
+    (s, w), (n, e) = next(iter(bilgi.values()))["sinirlar"]
+    return (s + n) / 2, (w + e) / 2
+
+
+def mevcut_iller() -> list[str]:
+    """Web paketi hazır olan iller (iller.toml sırasıyla)."""
+    return [kod for kod in iller() if (web_dizini(kod) / "katmanlar" / "katmanlar.json").exists()]
+
+
+def il_degisti():
+    """Seçimler, karşılaştırma, bulunan alanlar ve ağırlıklar ile özgü: il değişince sıfırla."""
+    for anahtar in ("secili", "bulunan", "son_tik", "son_cizim", "pdf_icin"):
+        st.session_state.pop(anahtar, None)
+    st.session_state["karsilastirma"] = []
+    st.session_state["onemler"] = {}
+    for anahtar in [a for a in st.session_state if a.startswith(("kaynak_", "onem_"))]:
+        del st.session_state[anahtar]
 
 
 UZMAN, VERI = "Uzman (AHP)", "Veriden öğrenilen"
@@ -226,9 +249,14 @@ def veri_agirligini_kullan(senaryo: str):
 # Kenar çubuğu
 # --------------------------------------------------------------------------------------
 st.sidebar.title("🗺️ Arazi Uygunluk")
-st.sidebar.caption("Kocaeli · açık veri · CBS öğrenme projesi")
+_iller = mevcut_iller()
+IL = st.sidebar.selectbox("İl", _iller, key="il", on_change=il_degisti,
+                          format_func=lambda k: f"{il_bilgisi(k).ad} ({il_bilgisi(k).bolge})",
+                          help="Model her ilde aynı: aynı kriterler, aynı uzman ağırlıkları. Veri ilin kendi verisi.")
+IL_BILGI = il_bilgisi(IL)
+st.sidebar.caption(f"{len(_iller)} il · açık veri · CBS öğrenme projesi")
 
-bilgi = katman_bilgisi()
+bilgi = katman_bilgisi(IL)
 senaryo = st.sidebar.radio("Haritada gösterilen senaryo", list(bilgi), format_func=lambda k: bilgi[k]["baslik"])
 mod = st.sidebar.radio("Seçim modu", ["Nokta", "Parsel"], horizontal=True,
                        help="Nokta: haritaya tıkla. Parsel: sol üstteki ⬟ / ▭ araçlarıyla alan çiz.")
@@ -244,7 +272,7 @@ sen = SENARYOLAR[senaryo]
 varsayilan = {k.ad: k.onem for k in sen.kriterler}
 veri_secili = bool(ONEMLER.get(senaryo, {}).get(VERI_ANAHTARI))
 with st.sidebar.expander(f"⚖️ Ağırlıkları değiştir ({sen.baslik})", expanded=senaryo in ONEMLER):
-    if senaryo in VERI_AGIRLIKLARI:
+    if senaryo in veri_agirliklari(IL):
         # Durumun asıl kaynağı ONEMLER. Senaryo değişince Streamlit görünmeyen radyonun durumunu siler, geri yükle
         st.session_state.setdefault(f"kaynak_{senaryo}", VERI if veri_secili else UZMAN)
         st.radio("Ağırlık kaynağı", [UZMAN, VERI], key=f"kaynak_{senaryo}", on_change=kaynak_degisti,
@@ -253,7 +281,7 @@ with st.sidebar.expander(f"⚖️ Ağırlıkları değiştir ({sen.baslik})", ex
                       "yapılaştığından (tarımda bugün nerede tarım yapıldığından) lojistik regresyonla. "
                       "Ayrıntı: ✅ Doğrulama sekmesi.")
     else:
-        st.caption("Bu senaryo için veriden öğrenilmiş ağırlık yok (doğrulama örneği çok küçük).")
+        st.caption("Bu senaryo ve il için veriden öğrenilmiş ağırlık yok (doğrulama yapılmadı ya da örnek çok küçük).")
     if veri_secili:
         st.caption("Ağırlıklar veriden öğrenildi: Model gerçekte *olanı* tarif ediyor. Kaydırıcılar bu modda "
                    "kapalı. Kendi önem puanlarını vermek için *Uzman (AHP)*'ye dön.")
@@ -271,7 +299,7 @@ with st.sidebar.expander(f"⚖️ Ağırlıkları değiştir ({sen.baslik})", ex
                     ONEMLER[senaryo] = secim
         st.button("Varsayılana dön", on_click=varsayilana_don, args=(senaryo,),
                   disabled=senaryo not in ONEMLER, use_container_width=True)
-    aktif_w, aktif_cr = onemlerden_agirliklar(sen, ONEMLER.get(senaryo, {}))
+    aktif_w, aktif_cr = onemlerden_agirliklar(sen, ONEMLER.get(senaryo, {}), IL)
     st.dataframe(pd.DataFrame({
         "Kriter": [k.etiket for k in sen.kriterler],
         "Ağırlık %": [round(aktif_w[k.ad] * 100, 1) for k in sen.kriterler],
@@ -309,8 +337,9 @@ st.sidebar.divider()
 st.sidebar.markdown("**Koordinatla sorgula**")
 with st.sidebar.form("koordinat"):
     c1, c2 = st.columns(2)
-    enlem_in = c1.number_input("Enlem", value=40.8448, format="%.4f", step=0.001)
-    boylam_in = c2.number_input("Boylam", value=29.4080, format="%.4f", step=0.001)
+    _ornek = IL_BILGI.ornek or _merkez(bilgi)
+    enlem_in = c1.number_input("Enlem", value=_ornek[0], format="%.4f", step=0.001, key=f"enlem_{IL}")
+    boylam_in = c2.number_input("Boylam", value=_ornek[1], format="%.4f", step=0.001, key=f"boylam_{IL}")
     koordinat_gonder = st.form_submit_button("Sorgula", use_container_width=True)
 
 st.sidebar.divider()
@@ -332,13 +361,14 @@ Ağırlıklar AHP ile belirlendi.
 # --------------------------------------------------------------------------------------
 # Harita
 # --------------------------------------------------------------------------------------
-st.title("Kocaeli Arazi Uygunluk Analizi")
+st.title(f"{IL_BILGI.ad} Arazi Uygunluk Analizi")
 st.caption("Haritaya tıkla veya bir parsel çiz. Konut, tarım ve güneş enerjisi için uygunluk puanı ve nedenleri.")
 
 sol, sag = st.columns([3, 2], gap="medium")
 
 with sol:
-    m = folium.Map(location=MERKEZ, zoom_start=10, tiles=None, control_scale=True)
+    m = folium.Map(location=_merkez(bilgi), zoom_start=10, tiles=None, control_scale=True)
+    m.fit_bounds(bilgi[senaryo]["sinirlar"])
     # Altlıklar: ilki varsayılan. Diğerleri show=False ile katman menüsünden seçilebilir
     folium.TileLayer("OpenStreetMap", name="OpenStreetMap").add_to(m)
     folium.TileLayer(
@@ -350,7 +380,7 @@ with sol:
         attr="Esri World Imagery", name="Uydu görüntüsü", show=False,
     ).add_to(m)
     folium.GeoJson(
-        ilce_geojson(), name="İlçe sınırları",
+        ilce_geojson(IL), name="İlçe sınırları",
         style_function=lambda _: {"color": "#333", "weight": 1, "fillOpacity": 0},
         tooltip=folium.GeoJsonTooltip(fields=["ilce"], labels=False),
     ).add_to(m)
@@ -363,10 +393,11 @@ with sol:
     # Ana haritanın HTML'i değişirse st_folium haritayı sıfırdan çizer ve kullanıcının yakınlaştırdığı görünüm kaybolur.
     ozel = json.dumps(ONEMLER.get(senaryo, {}), sort_keys=True)
     if harita_turu == "Kararlılık":
-        katman = (ozel_kararlilik_data_url(senaryo, ozel) if senaryo in ONEMLER
-                  else png_data_url(bilgi[senaryo]["kararlilik_dosya"]))
+        katman = (ozel_kararlilik_data_url(IL, senaryo, ozel) if senaryo in ONEMLER
+                  else png_data_url(IL, bilgi[senaryo]["kararlilik_dosya"]))
     else:   # varsayılan ağırlıklarda hazır PNG, özel ağırlıkta anlık hesap
-        katman = ozel_png_data_url(senaryo, ozel) if senaryo in ONEMLER else png_data_url(bilgi[senaryo]["dosya"])
+        katman = (ozel_png_data_url(IL, senaryo, ozel) if senaryo in ONEMLER
+                  else png_data_url(IL, bilgi[senaryo]["dosya"]))
     uygunluk_grubu = folium.FeatureGroup(name=f"{harita_turu}: {bilgi[senaryo]['baslik']}")
     folium.raster_layers.ImageOverlay(image=katman, bounds=bilgi[senaryo]["sinirlar"],
                                       opacity=saydamlik).add_to(uygunluk_grubu)
@@ -400,7 +431,7 @@ with sol:
 
     # Her mod yalnızca kendi olayını dinler. Yoksa çizim sırasındaki her köşe tıklaması
     # "nokta tıklaması" olarak sunucuya gidip sayfayı yeniden çalıştırıyor ve yarım çizim kayboluyordu.
-    cikti = st_folium(m, key=f"harita_{mod}", height=620, use_container_width=True,
+    cikti = st_folium(m, key=f"harita_{IL}_{mod}", height=620, use_container_width=True,
                       feature_group_to_add=[uygunluk_grubu, secim_grubu],
                       layer_control=folium.LayerControl(collapsed=True), pixelated=True,  # raster pikselleri bulanıklaşmasın
                       returned_objects=["last_active_drawing"] if mod == "Parsel" else ["last_clicked"])
@@ -521,11 +552,11 @@ def rapor_sekmesi(secili):
 
     # --- İndir ---
     st.markdown("**📥 Raporu indir**")
-    ad_kok = "arazi_raporu_" + (sonuc.ilce or "kocaeli").translate(_ASCII).lower()
+    ad_kok = "arazi_raporu_" + (sonuc.ilce or IL).translate(_ASCII).lower()
     k1, k2, k3 = st.columns(3)
     anahtar = (secili, OZEL_JSON)
     if st.session_state.get("pdf_icin") == anahtar:
-        k1.download_button("⬇️ PDF", pdf_bayt(secili, OZEL_JSON), f"{ad_kok}.pdf", "application/pdf",
+        k1.download_button("⬇️ PDF", pdf_bayt(IL, secili, OZEL_JSON), f"{ad_kok}.pdf", "application/pdf",
                            use_container_width=True, type="primary")
     elif k1.button("📄 PDF hazırla", use_container_width=True,
                    help="İki sayfalık rapor: puanlar, kararlılık, küçük haritalar ve kriter dökümü."):
@@ -620,7 +651,7 @@ def bulunanlari_temizle():
 def alan_bul_sekmesi():
     st.markdown(f"**{SENARYOLAR[senaryo].baslik}** için puanı yüksek, yeterince büyük ve toplu alanları bulur. "
                 "Senaryoyu kenar çubuğundan değiştir.")
-    ilceler = ilce_izgarasi()[2]
+    ilceler = ilce_izgarasi(IL)[2]
     with st.form("alan_bul"):
         c1, c2 = st.columns(2)
         ilce = c1.selectbox("Nerede?", ["Tüm il", *sorted(ilceler, key=lambda a: a.translate(_ASCII))])
@@ -638,7 +669,7 @@ def alan_bul_sekmesi():
             st.session_state["bulunan"] = {
                 "senaryo": senaryo, "ilce": ilce, "esik": esik, "min_ha": min_ha,
                 "ozel": ("veriden öğrenilen ağırlıklarla" if veri_secili else "özel ağırlıklarla") if senaryo in ONEMLER else "",
-                "alanlar": alan_bul(senaryo, ozel, None if ilce == "Tüm il" else ilce, esik, float(min_ha), int(n),
+                "alanlar": alan_bul(IL, senaryo, ozel, None if ilce == "Tüm il" else ilce, esik, float(min_ha), int(n),
                                     "alan" if sirala == "Büyüklük" else "puan")}
             st.rerun()   # haritadaki turuncu alanlar hemen görünsün
 
@@ -724,20 +755,29 @@ def uzman_mi_veri_mi(ad: str, r: dict):
     st.markdown("**Kısıtsız model (ağırlık eksi olabilir):** " + ", ".join(
         f"{etiket[k]} {'＋' if b > 0.1 else '−' if b < -0.1 else '≈0'}" for k, b in
         sorted(serbest.items(), key=lambda x: -x[1])))
+    wv = {k: w for k, w in o["agirlik_veri"].items() if k not in o["sabit_tutulan"]}
+    onemli = [etiket[k] for k in sorted(wv, key=wv.get, reverse=True)[:2]]
+    etkisiz = [etiket[k] for k, w in wv.items() if w < 0.01]
+    fark = veri - uzman
     if ad == "konut":
-        st.markdown(
-            f"- Veri AUC'yi **{_virgul(veri - uzman)}** artırıyor. Farkın çoğu hastaneye süre, yol ve okul/market "
-            "kriterlerinden geliyor. Bunlar OSM'nin bugünkü hali; hizmetler yapılaşmanın *ardından* gelmiş olabilir. "
-            "Yani veri ağırlıkları kısmen sonucu nedeni gibi okuyor.\n"
-            f"- **Fay:** Tek başına ters (AUC {_virgul(r['kriter_auc']['fay'])}), ama diğer kriterler sabit tutulunca "
-            f"etkisi ~0 (katsayı {_virgul(serbest['fay'])}). Yapılaşma faya yakın olduğu için değil, yollar ve hizmetler "
-            "fay koridorunda olduğu için orada. Veri, fayı **görmezden geliyor**: uzman %"
-            f"{o['agirlik_uzman']['fay'] * 100:.0f}, veri %{_virgul(o['agirlik_veri']['fay'] * 100, 1)}.\n"
-            "- **Hangisi doğru?** İkisi farklı soruları cevaplıyor. Veri ağırlıkları *bugüne kadar nereye yapılaşıldı* "
-            "sorusunu, uzman ağırlıkları *nereye yapılaşılmalı* sorusunu. Deprem bölgesinde ikincisi daha önemli.")
+        satirlar = [f"- Veri AUC'yi **{_virgul(fark)}** {'artırıyor' if fark >= 0 else 'düşürüyor'}. Verinin en çok önem "
+                    f"verdiği kriterler: {' ve '.join(onemli).lower()}. Yol, hastane ve okul/market OSM'nin bugünkü hali; "
+                    "hizmetler yapılaşmanın *ardından* gelmiş olabilir. Yani veri ağırlıkları kısmen sonucu nedeni gibi "
+                    "okuyabilir."]
+        if o["agirlik_veri"]["fay"] < 0.05:
+            satirlar.append(
+                f"- **Fay:** Veri fayı **görmezden geliyor**: uzman %{o['agirlik_uzman']['fay'] * 100:.0f}, veri "
+                f"%{_virgul(o['agirlik_veri']['fay'] * 100, 1)} (tek başına AUC {_virgul(r['kriter_auc']['fay'])}, "
+                f"diğer kriterler sabitken katsayı {_virgul(serbest['fay'])}). Yapılaşma fayı hesaba katmamış.")
+        satirlar.append("- **Hangisi doğru?** İkisi farklı soruları cevaplıyor. Veri ağırlıkları *bugüne kadar nereye "
+                        "yapılaşıldı* sorusunu, uzman ağırlıkları *nereye yapılaşılmalı* sorusunu. Deprem bölgesinde "
+                        "ikincisi daha önemli.")
+        st.markdown("\n".join(satirlar))
     else:
-        st.markdown(f"- Veri AUC'yi yalnızca **{_virgul(veri - uzman)}** artırıyor: Tarımda yer seçimini modeldeki "
-                    "kriterler zayıf açıklıyor. Eğim ve yol önemli, taşkın ve pazara yakınlık etkisiz çıkıyor.")
+        st.markdown(f"- Veri AUC'yi **{_virgul(fark)}** {'artırıyor' if fark >= 0 else 'düşürüyor'}"
+                    + (": Tarımda yer seçimini modeldeki kriterler zayıf açıklıyor" if abs(fark) < 0.03 else "")
+                    + f". En önemli kriterler {' ve '.join(onemli).lower()}"
+                    + (f", etkisiz çıkanlar {', '.join(etkisiz).lower()}." if etkisiz else "."))
     st.button("⚖️ Bu ağırlıkları haritada kullan", on_click=veri_agirligini_kullan, args=(ad,),
               disabled=bool(ONEMLER.get(ad, {}).get(VERI_ANAHTARI)), key=f"veri_kullan_{ad}",
               help="Kenar çubuğundaki 'Ağırlık kaynağı'nı 'Veriden öğrenilen' yapar. Harita, rapor, kararlılık ve alan "
@@ -759,11 +799,11 @@ def toprak_deneyi(d: dict):
         f"| Toprak yok (bugünkü model) | — | — | **{_virgul(d['model_auc_topraksiz'], 3)}** |\n"
         f"| Ders kitabı eşikleri | {_virgul(m['p05'])}–{_virgul(m['p95'])} | {_virgul(m['toprak_auc'])} | "
         f"{_virgul(m['model_auc'], 3)} |\n"
-        f"| Kocaeli aralığına göre eşikler | {_virgul(g['p05'])}–{_virgul(g['p95'])} | {_virgul(g['toprak_auc'])} | "
+        f"| İlin aralığına göre eşikler | {_virgul(g['p05'])}–{_virgul(g['p95'])} | {_virgul(g['toprak_auc'])} | "
         f"{_virgul(g['model_auc'], 3)} |")
     st.markdown(
         "**Sonuç: Toprak modele eklenmedi.**\n"
-        "- SoilGrids, Kocaeli'nin açık arazilerini tarım için **neredeyse tekdüze uygun** gösteriyor. Ders kitabı "
+        "- SoilGrids, ilin açık arazilerini tarım için **neredeyse tekdüze uygun** gösteriyor. Ders kitabı "
         "eşikleriyle her yer tam puana yakın, kriter hiçbir şeyi ayırmıyor.\n"
         "- Eşikleri ilin aralığına sıkıştırınca kriter, tarımsal olarak anlamsız farkları (pH 7,2 ile 7,1) büyütüyor "
         "ve **ters** çalışıyor.\n"
@@ -775,9 +815,9 @@ def toprak_deneyi(d: dict):
 
 def dogrulama_sekmesi():
     import altair as alt
-    bilgi_d = dogrulama_bilgisi()
+    bilgi_d = dogrulama_bilgisi(IL)
     if not bilgi_d:
-        st.info("Doğrulama sonucu yok. `uv run python scripts/dogrulama.py` ile üretilir.")
+        st.info(f"{IL_BILGI.ad} için doğrulama sonucu yok. `uv run python scripts/dogrulama.py {IL}` ile üretilir.")
         return
     st.markdown("Ağırlıklar uzman görüşü. Sonucun gerçekle ne kadar örtüştüğünü görmek için model, "
                 "**modele girmemiş gerçek verilerle** karşılaştırıldı.")
@@ -800,12 +840,15 @@ def dogrulama_sekmesi():
             f"*çok uygun* dediği yerlerin payı **{_yuzde(sn[3]['hedef_payi'] + sn[4]['hedef_payi'])}**. Bu iki sınıf "
             f"boş arazinin yalnızca {_yuzde(sn[3]['alan_payi'] + sn[4]['alan_payi'])} kadarını kaplıyor.\n"
             f"- **Çok uygun** sınıfında yapılaşma, alan payına göre **{_virgul(sn[4]['oran'], 1)} kat** yoğun.\n"
-            f"- ⚠️ **Faya uzaklık ters çalışıyor** (tek başına AUC {_virgul(r['kriter_auc']['fay'])}). Faya 5 km'den "
-            f"yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, ama yeni yapılaşmanın "
-            f"**{_yuzde(f['hedef_payi'])}** kadarı orada. Model *olması gerekeni* söylüyor (fay hattından uzak dur). "
-            "Kocaeli ise sanayi ve ulaşım koridoru boyunca, fay hattının hemen yanında büyümüş. Bu modelin hatası "
-            "değil, modelin gösterdiği bir risk.\n"
-            f"- Sadece doğal kriterlerle (eğim, fay, taşkın) AUC **{_virgul(r['auc_dogal'])}**. Yol, okul, market gibi "
+            + (f"- ⚠️ **Faya uzaklık ters çalışıyor** (tek başına AUC {_virgul(r['kriter_auc']['fay'])}). Faya 5 km'den "
+               f"yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, ama yeni yapılaşmanın "
+               f"**{_yuzde(f['hedef_payi'])}** kadarı orada. Model *olması gerekeni* söylüyor (fay hattından uzak dur). "
+               f"{IL_BILGI.ad} ise fay hattının hemen yanında büyümüş. Bu modelin hatası değil, modelin gösterdiği bir "
+               "risk.\n" if r["kriter_auc"]["fay"] < 0.5 else
+               f"- Faya uzaklık doğru yönde çalışıyor (tek başına AUC {_virgul(r['kriter_auc']['fay'])}): Faya 5 km'den "
+               f"yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, yeni yapılaşmanın {_yuzde(f['hedef_payi'])} "
+               "kadarı.\n")
+            + f"- Sadece doğal kriterlerle (eğim, fay, taşkın) AUC **{_virgul(r['auc_dogal'])}**. Yol, okul, market gibi "
             "kriterler OSM'nin bugünkü halinden; bir kısmı yapılaşmadan *sonra* gelmiş olabilir. Bu yüzden toplam AUC "
             "biraz iyimser.")
     st.caption(f"**Hedef:** {r['hedef_tanimi']} ({_binlik(r['n_hedef'])} piksel) · **Karşıt:** {r['karsit_tanimi']} "

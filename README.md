@@ -1,10 +1,14 @@
-# Arazi Değerleme – Kocaeli Arazi Uygunluk Analizi
+# Arazi Değerleme – Türkiye İlleri İçin Arazi Uygunluk Analizi
 
 [![testler](https://github.com/EmirhanSaral1903/arazi-degerleme/actions/workflows/test.yml/badge.svg)](https://github.com/EmirhanSaral1903/arazi-degerleme/actions/workflows/test.yml)
 
-Kocaeli ili için açık veriyle **arazi uygunluk / gelişme potansiyeli** analizi yapan bir CBS öğrenme projesi.
+Açık veriyle **arazi uygunluk / gelişme potansiyeli** analizi yapan bir CBS öğrenme projesi.
 Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok kriterli karar analiziyle
 (MCDA, ağırlıklı çakıştırma + AHP) 0–100 arası bir skorla değerlendirir.
+
+Yöntem **Kocaeli** üzerinde adım adım geliştirildi (Aşama 0–9). Aşama 10'dan itibaren veri hazırlama il bağımsız:
+Yeni bir il tek komutla eklenir, web arayüzünde il seçilir. Hedef her coğrafi bölgeden iller (Marmara, Karadeniz,
+Ege, Akdeniz, Anadolu). Sıradakiler: Sakarya, Trabzon.
 
 **🌐 Canlı uygulama: [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/)** · Haritaya tıkla ya da parsel çiz, uygunluk raporunu gör.
 
@@ -16,7 +20,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 > Bu proje öğrenme ve portfolyo amaçlıdır. Skorlar bir "piyasa değeri" değil, seçilen kriterlere
 > göre göreli bir uygunluk göstergesidir. İmar durumu gibi belirleyici bilgiler içermez.
 
-## Neden Kocaeli?
+## Neden önce Kocaeli?
 
 - **Kuzey Anadolu Fayı** İzmit Körfezi'nden geçiyor (1999 depremi). Risk kriterleri gerçek ve önemli.
 - Sanayi, konut, tarım ve orman alanları iç içe. Farklı senaryolar gerçekten farklı sonuç veriyor.
@@ -36,6 +40,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 7 | Web arayüzü | Streamlit + folium, Web Mercator, veri paketleme, Monte Carlo kararlılık, PDF rapor, test + CI | ✅ |
 | 8 | Doğrulama ve yer seçimi | Zamansal doğrulama (GHSL 2000→2020), ROC/AUC, bağlantılı bileşenler, morfolojik açma | ✅ |
 | 9 | Veriden öğrenilen ağırlıklar | Lojistik regresyon, mekânsal çapraz doğrulama, SoilGrids, betimleyici ve kuralcı model | ✅ |
+| 10 | Çok il altyapısı | İl tanımları, TM dilimi seçimi, tek komutla veri hazırlama, notebook'ların yeniden üretilmesi | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -65,7 +70,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 
 ```bash
 uv sync
-# Önce notebook'ları 00'dan 05'e kadar sırayla çalıştır (veri indirilir ve katmanlar üretilir), sonra:
+uv run python scripts/il_hazirla.py kocaeli     # veriyi indirir, katmanları üretir (~5 dk)
 uv run python -m arazi.sorgu 40.8448 29.4080
 ```
 
@@ -86,7 +91,16 @@ Senaryo puanları (0–100):
 ...
 ```
 
-Parsel sorgusu için `--wkt "POLYGON ((...))"` kullan. Ayrıntılar: [docs/06_sorgu.md](docs/06_sorgu.md).
+Parsel sorgusu için `--wkt "POLYGON ((...))"`, başka bir il için `--il sakarya` kullan.
+Ayrıntılar: [docs/06_sorgu.md](docs/06_sorgu.md).
+
+## Yeni bir il eklemek
+
+1. `src/arazi/iller.toml`'a ilin bölümünü ekle (ad, OSM adı, bölge, TM dilimi).
+2. `uv run python scripts/il_hazirla.py <il> --dogrulama` çalıştır.
+3. Web paketi `web/iller/<il>/` altına yazılır, arayüzdeki il listesine kendiliğinden girer.
+
+Adımlar, klasörler ve Kocaeli'de yeniden üretim sınaması: [docs/10_coklu_il.md](docs/10_coklu_il.md).
 
 ## Web arayüzü
 
@@ -113,7 +127,7 @@ uv sync --extra web
 uv run --extra web streamlit run web/app.py
 ```
 
-Küçültülmüş veri paketi repoda olduğu için notebook çalıştırmaya gerek yoktur.
+Küçültülmüş veri paketi (`web/iller/<il>/`) repoda olduğu için veri hazırlamaya gerek yoktur.
 Mimari, yayına alma adımları ve yuvarlamanın etkisi: [docs/07_web.md](docs/07_web.md).
 
 ## Uygulama kılavuzu
@@ -157,6 +171,7 @@ Puan şöyle hesaplanır:
 
 | Öğe | Ne yapar |
 |---|---|
+| **İl** | Analiz edilen il. Değiştirince seçimler, karşılaştırma ve özel ağırlıklar sıfırlanır (veriden öğrenilen ağırlıklar ile özgüdür). |
 | **Haritada gösterilen senaryo** | Haritadaki renkli katmanı değiştirir. Rapor her zaman üç senaryoyu birden gösterir. Burada seçilen senaryonun ayrıntısı açık gelir. |
 | **Seçim modu: Nokta** | Haritaya tıklanan noktanın raporu çıkar. Tek bir 30 m × 30 m pikseli değerlendirir. |
 | **Seçim modu: Parsel** | Haritanın sol üstünde çizim araçları belirir: ⬟ çokgen (köşelere tek tek tıkla, ilk noktaya tıklayarak veya *Finish* ile bitir) ve ▭ dikdörtgen (sürükle). Çizilen alanın ortalama raporu çıkar. Parsel ölçeğindeki kararlar için nokta sorgusundan daha güvenilirdir. |
@@ -319,7 +334,7 @@ almış mı?* (Kaynak: AB Ortak Araştırma Merkezi'nin GHSL uydu tabanlı yapı
 
 **Sonuçlar:**
 
-![Doğrulama](docs/img/dogrulama.png)
+![Doğrulama](docs/img/dogrulama_kocaeli.png)
 
 | Senaryo | Neyle karşılaştırıldı | AUC | En iyi %20'lik alan |
 |---|---|---|---|
@@ -426,7 +441,7 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-65 test. Kapsadıkları:
+72 test. Kapsadıkları:
 
 - üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
 - referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
@@ -436,7 +451,9 @@ uv run pytest
 - doğrulama ölçüleri (AUC uç durumları, yakalama, sıklık oranı) ve repodaki doğrulama sonucunun yapısı,
 - alan bulma: sıralama, en küçük alan, ilçe filtresi, ince şeritlerin temizlenmesi, Web Mercator'da doğru alan hesabı,
 - ağırlık öğrenme: lojistik regresyonun yapay veride doğru yönleri bulması, mekânsal katlar, öğrenilen ağırlıkların
-  yapısı, sıfır ağırlıklı kriterde kararlılık, öğrenilen ağırlıkla Gölcük puanının yükselmesi.
+  yapısı, sıfır ağırlıklı kriterde kararlılık, öğrenilen ağırlıkla Gölcük puanının yükselmesi,
+- çok il: TM dilimi seçimi, `iller.toml`'un tutarlılığı, her ilin web paketinin tam olması, sorgunun il adını
+  kullanması, WorldCover paftaları, ızgara dışındaki fayların mesafeye girmesi.
 
 Testler repodaki web veri paketiyle çalışır, her push'ta GitHub Actions'ta otomatik koşar.
 
@@ -463,7 +480,7 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 |---|---|---|
 | Bağımsız doğrulama verisi | GHSL yapılaşma verisi (2000 ve 2020) indirildi, 30 m model ızgarasına taşındı | `scripts/dogrulama.py` |
 | Doğrulama ölçüleri | AUC (Mann–Whitney), ROC eğrisi, yakalama, sınıf sıklık oranı, kriter bazında AUC | `src/arazi/dogrulama.py` |
-| Üç senaryonun doğrulanması | Konut: 2000–2020 yapılaşması. Tarım: bugünkü tarım arazisi. GES: OSM güneş santralleri | `web/katmanlar/dogrulama.json` |
+| Üç senaryonun doğrulanması | Konut: 2000–2020 yapılaşması. Tarım: bugünkü tarım arazisi. GES: OSM güneş santralleri | `web/iller/kocaeli/katmanlar/dogrulama.json` |
 | Bulgu | Model yapılaşmayı iyi sıralıyor (AUC 0,80), ama gerçek yapılaşma fay hattına yakın (fay AUC 0,23) | [docs/08](docs/08_dogrulama_ve_yer_secimi.md) |
 | En uygun alanları bulma | Eşik + morfolojik açma + bağlantılı bileşenler + poligonlaştırma, il genelinde ~0,1 sn | `src/arazi/yer_bul.py` |
 | Web arayüzü | 🔎 Alan bul ve ✅ Doğrulama sekmeleri, bulunan alanlar haritada numaralı | `web/app.py` |
@@ -476,11 +493,24 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Ağırlık öğrenme | Pozitif sınırlı lojistik regresyon (L-BFGS-B): ağırlıklar ≥ 0, model biçimi (WLC) korunuyor | `dogrulama.lojistik_ogren` |
 | Mekânsal çapraz doğrulama | 5 km'lik kareler, 5 kat. Rastgele piksel bölmenin şişirdiği başarı önlendi | `dogrulama.mekansal_katlar` |
 | Konut | Veri AUC 0,81 → 0,96, ama fayı görmezden geliyor (%23 → %0,3). Gölcük kıyısı 77 → 100 | [docs/09](docs/09_veri_agirliklari_ve_toprak.md) |
-| Tarım | Veri yalnızca +0,01. Eğim ve yol önemli, taşkın ve pazar etkisiz | `src/arazi/veri_agirliklari.json` |
+| Tarım | Veri yalnızca +0,01. Eğim ve yol önemli, taşkın ve pazar etkisiz | `web/iller/kocaeli/veri_agirliklari.json` |
 | Toprak verisi | SoilGrids (pH, kil, organik karbon, taş, 0–30 cm), `/vsicurl/` ile sadece Kocaeli indirildi | `scripts/toprak.py` |
 | Toprak deneyi | Kriter etkisiz (ders kitabı eşikleri) ya da ters (il aralığı): **modele eklenmedi** | ✅ Doğrulama sekmesi |
 | Web arayüzü | Ağırlık kaynağı seçimi (Uzman / Veriden öğrenilen), 🧠 ve 🧪 bölümleri | `web/app.py` |
 | Testler | 6 yeni test (toplam 65) | `tests/` |
+
+## Aşama 10'da neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| İl tanımları | Ad, OSM adı, bölge, TUREF/TM dilimi tek dosyada. Dilim ilin boylamından hesaplanıp denetleniyor | `src/arazi/iller.toml`, `iller.py` |
+| Klasörler | `data/<il>/`, `data/ortak/` (DEM, fay, GHSL iller arasında paylaşılıyor), `web/iller/<il>/` | [docs/10](docs/10_coklu_il.md) |
+| Tek komutla veri hazırlama | Notebook 00–04'ün il bağımsız hali: sınır, vektör, DEM, mesafe, risk, web paketi, doğrulama | `scripts/il_hazirla.py`, `src/arazi/hazirlik.py` |
+| Genelleştirme | WorldCover paftaları ve GHSL karoları kutudan hesaplanıyor. Denize kıyısı olmayan il, hedefsiz mesafe, il dışındaki faylar | `hazirlik.py`, `scripts/dogrulama.py` |
+| Yeniden üretim | Kocaeli baştan üretildi: 16 katmandan 14'ü piksel piksel aynı, sürüş süresi aynı yol ağıyla aynı, fay mesafesi bilerek farklı (85 pikselde ≤4 puan) | [docs/10](docs/10_coklu_il.md) |
+| Model ve sorgu | `katman_yolu`, `nokta_sorgula`, `alan_sorgula`, öğrenilen ağırlıklar `il=` alıyor | `mcda.py`, `sorgu.py` |
+| Web arayüzü | İl seçimi, bütün önbellekler ile anahtarlı, harita ilin sınırına göre açılıyor, doğrulama yorumları veriden | `web/app.py` |
+| Testler | 7 yeni test (toplam 72) | `tests/test_iller.py` |
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
@@ -496,15 +526,17 @@ uv run jupyter lab
 ## Klasör yapısı
 
 ```
-data/raw/         indirilen ham veri (git'e girmez)
-data/processed/   işlenmiş ara veri (git'e girmez)
-notebooks/        aşama aşama analiz notebook'ları
-src/arazi/        notebook'larda ortak kullanılan kod
-docs/             aşama notları ve öğrenilenler
-outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
-web/              Streamlit uygulaması, küçültülmüş veri paketi ve harita katmanları
-scripts/          web veri paketi, doğrulama + ağırlık öğrenme ve toprak verisi scriptleri
-tests/            pytest testleri (GitHub Actions'ta her push'ta çalışır)
+data/<il>/raw/        il sınırı (git'e girmez)
+data/<il>/processed/  30 m'lik model katmanları (git'e girmez)
+data/ortak/           iller arası paylaşılan ham veri: DEM paftaları, fay veritabanı, GHSL karoları
+notebooks/            aşama aşama analiz notebook'ları (Kocaeli)
+src/arazi/            model, sorgu, veri hazırlama (hazirlik.py), il tanımları (iller.toml)
+docs/                 aşama notları ve öğrenilenler
+outputs/maps/         sonuç haritaları (seçilen PNG'ler repoya girer)
+web/app.py            Streamlit uygulaması
+web/iller/<il>/       ilin küçültülmüş veri paketi, harita katmanları, doğrulama sonucu, öğrenilen ağırlıklar
+scripts/              il hazırlama, web paketi, doğrulama + ağırlık öğrenme, toprak verisi
+tests/                pytest testleri (GitHub Actions'ta her push'ta çalışır)
 ```
 
 ## Veri kaynakları

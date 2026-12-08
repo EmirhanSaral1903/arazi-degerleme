@@ -7,7 +7,8 @@ Haritaya tıkla ya da bir parsel çiz, üç senaryonun puanını ve nedenlerini 
 
 Canlı: <https://arazi-degerleme.streamlit.app/>
 Uygulama: [`web/app.py`](../web/app.py)
-Veri paketi: [`scripts/web_veri.py`](../scripts/web_veri.py) → `web/veri/`, `web/katmanlar/`
+Veri paketi: [`scripts/web_veri.py`](../scripts/web_veri.py) → `web/iller/<il>/veri/`, `web/iller/<il>/katmanlar/`
+(Aşama 10'dan önce `web/veri/` ve `web/katmanlar/`; bkz. [docs/10](10_coklu_il.md))
 
 ## Yerelde çalıştırma
 
@@ -21,23 +22,24 @@ Tarayıcıda `http://localhost:8501` açılır. Notebook çalıştırmaya gerek 
 ## Mimari
 
 ```
-data/processed (13 katman, ~77 MB, git'e girmez)
-        │  scripts/web_veri.py
-        ├──► web/veri/        yuvarlanmış + zstd sıkıştırılmış 13 katman (~22 MB, repoda)
-        └──► web/katmanlar/   EPSG:3857 renkli PNG'ler + sınırlar (~4 MB, repoda)
+data/<il>/processed (13 katman, Kocaeli ~77 MB, git'e girmez)
+        │  scripts/web_veri.py <il>
+        ├──► web/iller/<il>/veri/        yuvarlanmış + zstd sıkıştırılmış 13 katman (Kocaeli ~22 MB, repoda)
+        └──► web/iller/<il>/katmanlar/   EPSG:3857 renkli PNG'ler + sınırlar (Kocaeli ~7 MB, repoda)
 
 web/app.py
   harita   : folium (OSM altlık + ilçe sınırları + çizim aracı)
              + dinamik gruplar: uygunluk katmanı, seçili nokta/parsel
-  sorgu    : arazi.sorgu.nokta_sorgula / alan_sorgula  ← web/veri (ARAZI_VERI_DIR)
+  sorgu    : arazi.sorgu.nokta_sorgula / alan_sorgula(..., il=)  ← web/iller/<il>/veri (ARAZI_KAYNAK=web)
   ağırlık  : kenar çubuğu → önem puanları (1–9) → mcda.onemlerden_agirliklar (AHP) → harita + rapor
   rapor    : puanlar, öneri, güçlü ve zayıf yönler, katkı/kayıp grafiği
 
 src/arazi/webharita.py   web ızgarası, EPSG:3857'ye taşıma, renklendirme (script ve uygulama ortak)
 ```
 
-- **Aynı model, ayrı veri klasörü:** `config.py` veri klasörünü `ARAZI_VERI_DIR` ortam değişkeninden okuyor.
-  Uygulama bunu `web/veri` yapıyor, böylece `mcda.py` ve `sorgu.py` hiç değişmeden çalışıyor.
+- **Aynı model, ayrı veri klasörü:** `config.veri_dizini(il)` katmanları `ARAZI_KAYNAK` ortam değişkenine göre
+  `data/<il>/processed`'tan (tam) ya da `web/iller/<il>/veri`'den (web) okur. Uygulama ve testler `web` kullanır.
+  (Aşama 7'de bu tek il için `ARAZI_VERI_DIR` değişkeniydi.)
 - **Harita katmanı neden PNG?** Tarayıcı GeoTIFF gösteremez. Puanlar Web Mercator'a (EPSG:3857) dönüştürülüp
   renklendirildi ve PNG olarak `ImageOverlay` ile sınırlarına oturtuldu. Tile sunucusu gerektirmiyor.
 - **Önbellek:** `st.cache_data` PNG'leri, ilçe sınırlarını ve sorgu sonuçlarını bellekte tutuyor.
