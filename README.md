@@ -34,6 +34,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 5 | Uygunluk analizi | Üyelik fonksiyonları, AHP, WLC, duyarlılık, AUC doğrulama | ✅ |
 | 6 | Nokta ve alan sorgusu | Koordinat/parsel → puan, kriter dökümü, açıklamalı rapor | ✅ |
 | 7 | Web arayüzü | Streamlit + folium, Web Mercator, veri paketleme, Monte Carlo kararlılık, PDF rapor, test + CI | ✅ |
+| 8 | Doğrulama ve yer seçimi | Zamansal doğrulama (GHSL 2000→2020), ROC/AUC, bağlantılı bileşenler, morfolojik açma | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -99,6 +100,8 @@ Her öğenin ne yaptığı ve sayıların nasıl okunacağı: **[Uygulama kılav
 | 🎯 **Kararlılık** | "Ağırlıklar biraz farklı olsaydı sonuç değişir miydi?" Monte Carlo ile her yer için güven ölçüsü, haritada ayrı katman |
 | 🔀 **Karşılaştırma** | En fazla üç yeri yan yana koy: puanlar, kriterler ve farkı en çok yaratan kriterler |
 | 📥 **Rapor indirme** | İki sayfalık PDF (puanlar, kararlılık, küçük haritalar, kriter dökümü), Excel'de açılan CSV, düz metin |
+| 🔎 **Alan bul** | "Nereye yapmalıyım?" İl veya ilçede puanı eşiğin üstünde, yeterince büyük ve toplu en iyi alanları bulur, haritada numaralı gösterir |
+| ✅ **Doğrulama** | Model gerçeği ne kadar tahmin ediyor? 2000–2020 yapılaşmasıyla ROC eğrisi, AUC ve kriter bazında sonuç |
 
 **Canlı:** <https://arazi-degerleme.streamlit.app/>. Uzun süre kullanılmazsa uyku moduna geçer, ilk açılış ~30 sn sürebilir.
 
@@ -259,6 +262,63 @@ etrafında yeniden hesaplanır (birkaç saniye).
 
 Karşılaştırma da aktif ağırlıklarla hesaplanır. Ağırlık değiştirince tablolar güncellenir.
 
+### Alan bul (🔎): Nereye yapmalıyım?
+
+Rapor bir yerin *ne kadar* uygun olduğunu söyler. **🔎 Alan bul** sekmesi tersini yapar: Kenar çubuğunda seçili senaryo
+için en iyi alanları bulur.
+
+| Ayar | Ne demek |
+|---|---|
+| **Nerede?** | *Tüm il* veya tek bir ilçe. |
+| **En düşük puan** | Alanın **her pikseli** bu puanın üstünde olmalı. 80 = *çok uygun* sınıfı. Düşürdükçe daha büyük alanlar çıkar. |
+| **En küçük alan (ha)** | Bundan küçük alanlar listelenmez. 1 ha = 10.000 m². |
+| **Kaç alan?** | 1–10. |
+| **Sıralama** | *Ortalama puan*: en iyi alanlar (çoğu zaman küçük ve çok yüksek puanlı). *Büyüklük*: eşiği geçen en geniş alanlar. |
+
+**🔎 Bul**'a basınca alanlar haritada **turuncu**, sıra numarasıyla çizilir. Listede her alanın ilçesi, büyüklüğü,
+ortalama puanı ve koordinatı var:
+
+- **📋** o alanın parsel raporunu açar (*📋 Rapor* sekmesine geç).
+- **📌** alanı karşılaştırmaya ekler. Örneğin en iyi üç alanı yan yana koymak için.
+
+Nasıl çalışıyor: Eşiği geçen pikseller bitişik gruplara ayrılır. Yol kenarı gibi 3 pikselden (~180 m) dar şeritler
+atılır, çünkü bir yapı alanı için genişlik de gerekir. Arama ~60 m'lik web ızgarasında yapılır. 📋 ile açılan rapor 30 m'lik
+asıl veriden hesaplanır ve kısıtlı pikselleri de katar, bu yüzden birkaç puan düşük çıkabilir. Özel ağırlık verdiysen
+arama o ağırlıklarla yapılır.
+
+### Doğrulama (✅): Model gerçeği tahmin edebiliyor mu?
+
+Ağırlıklar uzman görüşü. **✅ Doğrulama** sekmesi, modelin **modele girmemiş gerçek veriyle** ne kadar örtüştüğünü
+gösterir. Konut için soru şu: *2000'de boş olup 2020'ye kadar yapılaşan yerler, boş kalan yerlerden daha yüksek puan
+almış mı?* (Kaynak: AB Ortak Araştırma Merkezi'nin GHSL uydu tabanlı yapılaşma verisi.)
+
+| Gösterge | Nasıl okunur |
+|---|---|
+| **AUC** | Rastgele seçilen bir yapılaşan pikselin, rastgele seçilen boş kalan bir pikselden daha yüksek puan alma olasılığı. 0,5 = yazı tura (model işe yaramıyor), 1 = kusursuz. 0,7 kabul edilebilir, 0,8 iyi, 0,9 çok iyi. |
+| **En iyi %20'lik alanın yakaladığı** | Modelin en yüksek puan verdiği %20'lik alan, yapılaşmanın yüzde kaçını içeriyor? Rastgele seçimde %20 olurdu. |
+| **ROC eğrisi** | Eşik düştükçe model daha çok yer gösterir: hem gerçek olayları (dikey) hem boş alarmı (yatay) artırır. Sol üst köşeye ne kadar yakınsa o kadar iyi. Kesikli çizgi rastgele tahmin. |
+| **Sınıflara göre** | Gri: sınıfın alandaki payı. Kırmızı: yapılaşmadaki payı. Kırmızı griden yüksekse yapılaşma o sınıfta yoğunlaşmış. |
+| **Her kriter tek başına** | Kriterin tek başına AUC'si. 0,5'in altı (kırmızı) kriterin gerçekte **ters** çalıştığını gösterir. |
+
+**Sonuçlar:**
+
+![Doğrulama](docs/img/dogrulama.png)
+
+| Senaryo | Neyle karşılaştırıldı | AUC | En iyi %20'lik alan |
+|---|---|---|---|
+| **Konut** | 2000–2020'de yapılaşan 1.608 ha (GHSL) | **0,80** iyi | yapılaşmanın %56'sını içeriyor |
+| **Tarım** | Bugünkü tarım arazisi, diğer açık arazilere karşı | 0,64 orta | %26 |
+| **GES** | OSM'deki arazi tipi güneş santralleri (~6 ha, çok küçük örnek) | 0,89 | %86 |
+
+- Konutta yapılaşmanın **%91'i** modelin *uygun* veya *çok uygun* dediği yerlerde, oysa bu sınıflar boş arazinin %50'si.
+- ⚠️ **Asıl bulgu: Faya uzaklık ters çalışıyor** (tek başına AUC 0,23). Faya 5 km'den yakın bant boş arazinin %9'u, ama
+  yeni yapılaşmanın **%35'i** orada. Model *olması gerekeni* söylüyor (fay hattından uzak dur). Kocaeli ise 1999
+  depreminden sonra da sanayi ve ulaşım koridoru boyunca, fay hattının hemen yanında büyümüş.
+- Tarımda yer seçimini model dışındaki şeyler (toprak, su, mülkiyet) belirliyor. Toprak verisi modelin en büyük eksiği.
+
+Arazi örtüsü kriteri doğrulamada çıkarıldı. Bugünkü yapılaşmayı içerdiği için model cevabı kopyalardı. Ayrıntılar,
+tanımlar ve sınırlar: [docs/08_dogrulama_ve_yer_secimi.md](docs/08_dogrulama_ve_yer_secimi.md).
+
 ### Kriterler ne demek?
 
 Her kriter için tam puan (1) ve sıfır puan (0) eşikleri. Arada puan doğrusal değişir. Parantez içindeki yüzde, varsayılan ağırlıktır.
@@ -322,13 +382,15 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-45 test. Kapsadıkları:
+59 test. Kapsadıkları:
 
 - üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
 - referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
 - Monte Carlo kararlılığı (Çayırova kararlı, Gölcük kısmen kararlı, kısıtlı yer için hesap yok),
 - CSV ve PDF raporu (PDF iki sayfa mı),
-- anlık hesaplanan uygunluk ve kararlılık haritalarının repodaki hazır PNG'lerle piksel piksel aynı olması.
+- anlık hesaplanan uygunluk ve kararlılık haritalarının repodaki hazır PNG'lerle piksel piksel aynı olması,
+- doğrulama ölçüleri (AUC uç durumları, yakalama, sıklık oranı) ve repodaki doğrulama sonucunun yapısı,
+- alan bulma: sıralama, en küçük alan, ilçe filtresi, ince şeritlerin temizlenmesi, Web Mercator'da doğru alan hesabı.
 
 Testler repodaki web veri paketiyle çalışır, her push'ta GitHub Actions'ta otomatik koşar.
 
@@ -348,6 +410,18 @@ Testler repodaki web veri paketiyle çalışır, her push'ta GitHub Actions'ta o
 
 Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita görünümü, bulutta eski modül ve önbellek)
 [docs/07_web.md](docs/07_web.md)'de anlatılıyor.
+
+## Aşama 8'de neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| Bağımsız doğrulama verisi | GHSL yapılaşma verisi (2000 ve 2020) indirildi, 30 m model ızgarasına taşındı | `scripts/dogrulama.py` |
+| Doğrulama ölçüleri | AUC (Mann–Whitney), ROC eğrisi, yakalama, sınıf sıklık oranı, kriter bazında AUC | `src/arazi/dogrulama.py` |
+| Üç senaryonun doğrulanması | Konut: 2000–2020 yapılaşması. Tarım: bugünkü tarım arazisi. GES: OSM güneş santralleri | `web/katmanlar/dogrulama.json` |
+| Bulgu | Model yapılaşmayı iyi sıralıyor (AUC 0,80), ama gerçek yapılaşma fay hattına yakın (fay AUC 0,23) | [docs/08](docs/08_dogrulama_ve_yer_secimi.md) |
+| En uygun alanları bulma | Eşik + morfolojik açma + bağlantılı bileşenler + poligonlaştırma, il genelinde ~0,1 sn | `src/arazi/yer_bul.py` |
+| Web arayüzü | 🔎 Alan bul ve ✅ Doğrulama sekmeleri, bulunan alanlar haritada numaralı | `web/app.py` |
+| Testler | 14 yeni test (toplam 59) | `tests/test_dogrulama.py`, `tests/test_yer_bul.py` |
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
@@ -370,7 +444,7 @@ src/arazi/        notebook'larda ortak kullanılan kod
 docs/             aşama notları ve öğrenilenler
 outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
 web/              Streamlit uygulaması, küçültülmüş veri paketi ve harita katmanları
-scripts/          web veri paketini üreten script
+scripts/          web veri paketini ve doğrulama sonucunu üreten scriptler
 tests/            pytest testleri (GitHub Actions'ta her push'ta çalışır)
 ```
 
@@ -382,6 +456,7 @@ tests/            pytest testleri (GitHub Actions'ta her push'ta çalışır)
 | Sayısal yükseklik modeli | Copernicus GLO-30 DEM | Copernicus lisansı |
 | Arazi örtüsü | ESA WorldCover 2021 | CC BY 4.0 |
 | Diri faylar | GEM Global Active Faults | CC BY-SA 4.0 |
+| Yapılaşma 2000 ve 2020 (doğrulama) | GHSL GHS-BUILT-S R2023A, AB Ortak Araştırma Merkezi | CC BY 4.0 |
 
 ## Yorum kararları
 

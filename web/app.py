@@ -49,12 +49,16 @@ from arazi.raster import oku  # noqa: E402
 from arazi.sorgu import (KapsamDisi, alan_sorgula, csv_tablosu, kararlilik, kriter_tablosu,  # noqa: E402
                          nokta_sorgula, rapor)
 from arazi.webharita import png_bayt, renklendir, web_izgarasi, webe_tasi  # noqa: E402
+from arazi.yer_bul import uygun_alanlari_bul  # noqa: E402
 
 GITHUB = "https://github.com/EmirhanSaral1903/arazi-degerleme"
 MERKEZ = (40.85, 29.85)
 HARF_HTML = ('<div style="background:#7b3294;color:white;font-weight:bold;border-radius:50%;width:24px;height:24px;'
              'line-height:20px;text-align:center;border:2px solid white;box-shadow:0 0 3px #000">{}</div>')
 HARFLER = "ABC"
+BUL_RENK = "#e66101"
+SIRA_HTML = (f'<div style="background:{BUL_RENK};color:white;font-weight:bold;border-radius:4px;width:22px;height:22px;'
+             'line-height:18px;text-align:center;border:2px solid white;box-shadow:0 0 3px #000">{}</div>')
 SINIF_RENK = {"Çok uygun": "#1a9850", "Uygun": "#91cf60", "Orta": "#fee08b", "Düşük": "#fc8d59",
               "Uygun değil": "#d73027", "Kısıtlı": "#969696"}
 
@@ -130,6 +134,40 @@ def pdf_bayt(secim: tuple, ozel_json: str) -> bytes:
     rgba = {ad: harita_rgba(ad, json.dumps(ozel.get(ad, {}), sort_keys=True)) for ad in SENARYOLAR}
     tr, ilceler = pdf_altlik()
     return pdf_rapor(sonuc, secim, rgba, tr, ilceler, [SENARYOLAR[a].baslik for a in ozel])
+
+
+@st.cache_resource
+def ilce_izgarasi():
+    """Web ızgarasında ilçe kodları (0 = il dışı, i = adlar[i - 1]). Alan bulmada ilçe filtresi ve etiketi için."""
+    from rasterio.features import rasterize
+    with rasterio.open(katman_yolu("egim")) as src:
+        tr, w, h = web_izgarasi(src.profile)
+    ilceler = gpd.read_file(WEB / "veri" / "kocaeli_vektor.gpkg", layer="ilceler").to_crs("EPSG:3857")
+    kod = rasterize([(g, i + 1) for i, g in enumerate(ilceler.geometry)], out_shape=(h, w), transform=tr, dtype="uint8")
+    return tr, kod, list(ilceler["ilce"])
+
+
+@st.cache_data(max_entries=6, show_spinner="Puan haritası hesaplanıyor...")
+def puan_izgarasi(senaryo: str, onemler_json: str) -> np.ndarray:
+    agirliklar, _ = onemlerden_agirliklar(SENARYOLAR[senaryo], json.loads(onemler_json))
+    return uygunluk(SENARYOLAR[senaryo], web_katmanlari(), agirliklar)
+
+
+@st.cache_data(max_entries=30, show_spinner="En uygun alanlar aranıyor...")
+def alan_bul(senaryo: str, onemler_json: str, ilce: str | None, esik: int, min_ha: float, n: int, sirala: str) -> list:
+    tr, kod, adlar = ilce_izgarasi()
+    bolge = None if ilce is None else kod == adlar.index(ilce) + 1
+    return [dict(sira=a.sira, wkt=a.wkt, alan_ha=a.alan_ha, ort_puan=a.ort_puan, en_az_puan=a.en_az_puan,
+                 ilce=a.ilce, enlem=a.enlem, boylam=a.boylam)
+            for a in uygun_alanlari_bul(puan_izgarasi(senaryo, onemler_json), tr, "EPSG:3857", esik=esik,
+                                        min_ha=min_ha, n=n, bolge=bolge, ilce_kodlari=kod, ilce_adlari=adlar,
+                                        sirala=sirala)]
+
+
+@st.cache_data
+def dogrulama_bilgisi() -> dict:
+    dosya = WEB / "katmanlar" / "dogrulama.json"
+    return json.loads(dosya.read_text(encoding="utf-8")) if dosya.exists() else {}
 
 
 def _agirliklar(ozel_json: str) -> dict:
@@ -311,6 +349,16 @@ with sol:
                                                                   "fillOpacity": 0}).add_to(secim_grubu)
             konum = (g.centroid.y, g.centroid.x)
         folium.Marker(konum, icon=harf, tooltip=f"Karşılaştırma {oge['etiket']}").add_to(secim_grubu)
+    bulunan = st.session_state.get("bulunan")
+    if bulunan:   # "Alan bul" sonuçları turuncu, sıra numarasıyla
+        for a in bulunan["alanlar"]:
+            folium.GeoJson(mapping(_wkt.loads(a["wkt"])),
+                           style_function=lambda _: {"color": BUL_RENK, "weight": 2.5, "fillColor": BUL_RENK,
+                                                     "fillOpacity": 0.15}).add_to(secim_grubu)
+            folium.Marker((a["enlem"], a["boylam"]), tooltip=f"{a['sira']}. {a['ilce']} · {a['alan_ha']:.0f} ha · "
+                          f"ort. {a['ort_puan']:.0f} puan",
+                          icon=folium.DivIcon(html=SIRA_HTML.format(a["sira"]), icon_size=(22, 22),
+                                              icon_anchor=(11, 11))).add_to(secim_grubu)
 
     # Her mod yalnızca kendi olayını dinler. Yoksa çizim sırasındaki her köşe tıklaması
     # "nokta tıklaması" olarak sunucuya gidip sayfayı yeniden çalıştırıyor ve yarım çizim kayboluyordu.
@@ -523,9 +571,168 @@ def karsilastirma_sekmesi():
     st.button("Karşılaştırmayı temizle", on_click=KARSILASTIRMA.clear, use_container_width=True)
 
 
+def alan_sec(wkt: str):
+    st.session_state["secili"] = ("alan", wkt)
+
+
+def bulunanlari_temizle():
+    st.session_state.pop("bulunan", None)
+
+
+def alan_bul_sekmesi():
+    st.markdown(f"**{SENARYOLAR[senaryo].baslik}** için puanı yüksek, yeterince büyük ve toplu alanları bulur. "
+                "Senaryoyu kenar çubuğundan değiştir.")
+    ilceler = ilce_izgarasi()[2]
+    with st.form("alan_bul"):
+        c1, c2 = st.columns(2)
+        ilce = c1.selectbox("Nerede?", ["Tüm il", *sorted(ilceler, key=lambda a: a.translate(_ASCII))])
+        sirala = c2.radio("Sıralama", ["Ortalama puan", "Büyüklük"], horizontal=True,
+                          help="Ortalama puan: en iyi alanlar (genelde küçük ve çok yüksek puanlı). "
+                               "Büyüklük: eşiği geçen en geniş alanlar.")
+        esik = st.slider("En düşük puan", 60, 95, 80, 5,
+                         help="Alanın her pikseli bu puanın üstünde olmalı. 80 = 'çok uygun' sınıfı.")
+        c1, c2 = st.columns(2)
+        min_ha = c1.number_input("En küçük alan (ha)", 1, 500, 10,
+                                 help="1 hektar = 10.000 m² (yaklaşık bir buçuk futbol sahası)")
+        n = c2.number_input("Kaç alan?", 1, 10, 5)
+        if st.form_submit_button("🔎 Bul", type="primary", use_container_width=True):
+            ozel = json.dumps(ONEMLER.get(senaryo, {}), sort_keys=True)
+            st.session_state["bulunan"] = {
+                "senaryo": senaryo, "ozel": senaryo in ONEMLER, "ilce": ilce, "esik": esik, "min_ha": min_ha,
+                "alanlar": alan_bul(senaryo, ozel, None if ilce == "Tüm il" else ilce, esik, float(min_ha), int(n),
+                                    "alan" if sirala == "Büyüklük" else "puan")}
+            st.rerun()   # haritadaki turuncu alanlar hemen görünsün
+
+    b = st.session_state.get("bulunan")
+    if not b:
+        st.caption("Sonuçlar haritada turuncu, sıra numarasıyla çizilir. Bir alanın 📋 düğmesi o alanın parsel "
+                   "raporunu açar.")
+        return
+    baslik = SENARYOLAR[b["senaryo"]].baslik
+    if not b["alanlar"]:
+        st.warning(f"{b['ilce']} içinde {baslik} puanı her yerinde ≥ {b['esik']} olan, en az {b['min_ha']} ha'lık toplu "
+                   "bir alan yok. Eşiği düşür veya en küçük alanı küçült.")
+        return
+    st.markdown(f"##### {b['ilce']}: {baslik} için en uygun {len(b['alanlar'])} alan"
+                + (" (özel ağırlıklarla)" if b["ozel"] else ""))
+    st.caption(f"Her pikseli ≥ {b['esik']} puan, en az {b['min_ha']} ha. Puanlar ~60 m'lik web ızgarasından; "
+               "📋 ile açılan parsel raporu 30 m çözünürlükte hesaplanır, birkaç puan farklı olabilir.")
+    for a in b["alanlar"]:
+        c1, c2, c3 = st.columns([6, 1, 1])
+        c1.markdown(f'<span style="background:{BUL_RENK};color:white;border-radius:3px;padding:0 6px;font-weight:bold">'
+                    f'{a["sira"]}</span> **{a["ilce"] or "—"}** · {a["alan_ha"]:,.0f} ha · ortalama '
+                    f'**{a["ort_puan"]:.0f}** puan <span style="color:gray;font-size:0.85em">'
+                    f'({a["enlem"]:.4f}, {a["boylam"]:.4f})</span>', unsafe_allow_html=True)
+        c2.button("📋", key=f"bul_rapor_{a['sira']}", on_click=alan_sec, args=(a["wkt"],),
+                  help="Bu alanın parsel raporu (Rapor sekmesinde)")
+        secim = ("alan", a["wkt"])
+        c3.button("📌", key=f"bul_kars_{a['sira']}", on_click=karsilastirmaya_ekle, args=(secim,),
+                  disabled=any(o["secim"] == secim for o in KARSILASTIRMA), help="Karşılaştırmaya ekle")
+    st.button("Sonuçları temizle", on_click=bulunanlari_temizle, use_container_width=True)
+
+
+def _auc_yorum(deger: float) -> str:
+    deger = round(deger, 2)
+    return ("çok iyi" if deger >= 0.9 else "iyi" if deger >= 0.8 else "kabul edilebilir" if deger >= 0.7
+            else "orta" if deger >= 0.6 else "zayıf")
+
+
+def _yuzde(x: float) -> str:
+    return f"%{x * 100:.0f}"
+
+
+def _virgul(x: float, basamak: int = 2) -> str:
+    return f"{x:.{basamak}f}".replace(".", ",")
+
+
+def _binlik(x: float) -> str:
+    return f"{x:,.0f}".replace(",", ".")
+
+
+def dogrulama_sekmesi():
+    import altair as alt
+    bilgi_d = dogrulama_bilgisi()
+    if not bilgi_d:
+        st.info("Doğrulama sonucu yok. `uv run python scripts/dogrulama.py` ile üretilir.")
+        return
+    st.markdown("Ağırlıklar uzman görüşü. Sonucun gerçekle ne kadar örtüştüğünü görmek için model, "
+                "**modele girmemiş gerçek verilerle** karşılaştırıldı.")
+    ad = st.radio("Senaryo", list(bilgi_d), index=list(bilgi_d).index(senaryo) if senaryo in bilgi_d else 0,
+                  format_func=lambda a: bilgi_d[a]["baslik"], horizontal=True, key="dogrulama_senaryo")
+    r = bilgi_d[ad]
+    st.markdown(f"**Soru:** {r['soru']}")
+    y20 = next(y for y in r["yakalama"] if abs(y["alan"] - 0.2) < 1e-9)
+    c1, c2 = st.columns(2)
+    c1.metric("AUC", _virgul(r["auc"]), _auc_yorum(r["auc"]), delta_color="off",
+              help="Rastgele bir 'olan' pikselin rastgele bir 'olmayan' pikselden yüksek puan alma olasılığı. "
+                   "0,5 yazı tura, 1 kusursuz. 0,7 kabul edilebilir, 0,8 iyi, 0,9 çok iyi.")
+    c2.metric("En iyi %20'lik alanın yakaladığı", _yuzde(y20["hedef"]), "rastgele seçimde %20", delta_color="off",
+              help=f"Modelin en yüksek puan verdiği %20'lik alan, {r['hedef_adi']} piksellerinin yüzde kaçını içeriyor?")
+
+    if ad == "konut":
+        sn, f = r["siniflar"], r["fay_5km"]
+        st.markdown(
+            f"- 2000–2020'de yapılaşan **{_binlik(r['n_hedef'] * 900 / 1e4)} ha** arazide modelin *uygun* veya "
+            f"*çok uygun* dediği yerlerin payı **{_yuzde(sn[3]['hedef_payi'] + sn[4]['hedef_payi'])}**. Bu iki sınıf "
+            f"boş arazinin yalnızca {_yuzde(sn[3]['alan_payi'] + sn[4]['alan_payi'])} kadarını kaplıyor.\n"
+            f"- **Çok uygun** sınıfında yapılaşma, alan payına göre **{_virgul(sn[4]['oran'], 1)} kat** yoğun.\n"
+            f"- ⚠️ **Faya uzaklık ters çalışıyor** (tek başına AUC {_virgul(r['kriter_auc']['fay'])}). Faya 5 km'den "
+            f"yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, ama yeni yapılaşmanın "
+            f"**{_yuzde(f['hedef_payi'])}** kadarı orada. Model *olması gerekeni* söylüyor (fay hattından uzak dur). "
+            "Kocaeli ise sanayi ve ulaşım koridoru boyunca, fay hattının hemen yanında büyümüş. Bu modelin hatası "
+            "değil, modelin gösterdiği bir risk.\n"
+            f"- Sadece doğal kriterlerle (eğim, fay, taşkın) AUC **{_virgul(r['auc_dogal'])}**. Yol, okul, market gibi "
+            "kriterler OSM'nin bugünkü halinden; bir kısmı yapılaşmadan *sonra* gelmiş olabilir. Bu yüzden toplam AUC "
+            "biraz iyimser.")
+    st.caption(f"**Hedef:** {r['hedef_tanimi']} ({_binlik(r['n_hedef'])} piksel) · **Karşıt:** {r['karsit_tanimi']} "
+               f"({_binlik(r['n_karsit'])} piksel) · **Kaynak:** {r['kaynak']}. {r['model_notu']}")
+
+    roc = pd.DataFrame({"Yanlış alarm oranı": r["roc"]["fpr"], "Yakalanan oran": r["roc"]["tpr"]})
+    cizgi = alt.Chart(roc).mark_line(color="#d62728", strokeWidth=2.5).encode(
+        x=alt.X("Yanlış alarm oranı", scale=alt.Scale(domain=[0, 1])),
+        y=alt.Y("Yakalanan oran", scale=alt.Scale(domain=[0, 1])))
+    kosegen = alt.Chart(pd.DataFrame({"x": [0, 1], "y": [0, 1]})).mark_line(
+        color="gray", strokeDash=[5, 5]).encode(x="x", y="y")
+    st.markdown("###### ROC eğrisi")
+    st.altair_chart((cizgi + kosegen).properties(height=260), use_container_width=True)
+    st.caption("Eşik düştükçe model daha çok yer gösterir: hem gerçek olayları (dikey) hem boş alarmı (yatay) artırır. "
+               "Eğri sol üst köşeye ne kadar yakınsa model o kadar iyi. Kesikli çizgi: rastgele tahmin.")
+
+    st.markdown(f"###### Sınıflara göre: alandaki pay ve {r['hedef_adi']} payı")
+    hedef_etiket = f"{r['hedef_adi'].capitalize()} payı"
+    sinif = pd.DataFrame([{"Sınıf": c["sinif"], "Seri": seri, "%": c[alan] * 100}
+                          for c in r["siniflar"]
+                          for seri, alan in (("Alandaki payı", "alan_payi"), (hedef_etiket, "hedef_payi"))])
+    sira = [c["sinif"] for c in r["siniflar"]]
+    st.altair_chart(alt.Chart(sinif).mark_bar().encode(
+        x=alt.X("Sınıf", sort=sira, title=None, axis=alt.Axis(labelAngle=0)), xOffset=alt.XOffset("Seri", sort=None),
+        y=alt.Y("%", title="%"),
+        color=alt.Color("Seri", sort=None, scale=alt.Scale(range=["#bbbbbb", "#d62728"]),
+                        legend=alt.Legend(orient="top", title=None)),
+        tooltip=["Sınıf", "Seri", alt.Tooltip("%", format=".1f")]).properties(height=240), use_container_width=True)
+
+    st.markdown("###### Her kriter tek başına (AUC)")
+    etiket = {k.ad: k.etiket for k in SENARYOLAR[ad].kriterler}
+    kriter = pd.DataFrame([{"Kriter": etiket[k], "AUC": v, "Yön": "ters" if v < 0.5 else "doğru"}
+                           for k, v in r["kriter_auc"].items()])
+    cubuk = alt.Chart(kriter).mark_bar().encode(
+        y=alt.Y("Kriter", sort="-x", title=None), x=alt.X("AUC", scale=alt.Scale(domain=[0, 1])),
+        color=alt.Color("Yön", scale=alt.Scale(domain=["doğru", "ters"], range=["#31a354", "#d62728"]), legend=None),
+        tooltip=["Kriter", alt.Tooltip("AUC", format=".2f")])
+    yari = alt.Chart(pd.DataFrame({"x": [0.5]})).mark_rule(color="gray", strokeDash=[4, 4]).encode(x="x")
+    st.altair_chart((cubuk + yari).properties(height=40 + 28 * len(kriter)), use_container_width=True)
+    st.caption("Kesikli çizgi 0,5 = yazı tura. Altında kalan (kırmızı) kriter gerçekte tersine çalışıyor: "
+               "Model o kriterde iyi dediği yeri gerçek seçmemiş.")
+
+
 with sag:
-    sekme_rapor, sekme_kars = st.tabs(["📋 Rapor", f"🔀 Karşılaştırma ({len(KARSILASTIRMA)})"])
+    sekme_rapor, sekme_kars, sekme_bul, sekme_dog = st.tabs(
+        ["📋 Rapor", f"🔀 Karşılaştırma ({len(KARSILASTIRMA)})", "🔎 Alan bul", "✅ Doğrulama"])
     with sekme_rapor:
         rapor_sekmesi(st.session_state.get("secili"))
     with sekme_kars:
         karsilastirma_sekmesi()
+    with sekme_bul:
+        alan_bul_sekmesi()
+    with sekme_dog:
+        dogrulama_sekmesi()

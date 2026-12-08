@@ -10,3 +10,4 @@ pyproj
 numpy
 pandas
 matplotlib
+scipy
