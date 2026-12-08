@@ -138,6 +138,10 @@ def konut(L, profil, il):
     b2000, b2020 = ghsl_oku(2000, profil), ghsl_oku(2020, profil)
     # Yasal kısıtlar (su, korunan alan, kıyı) zaten yapılaşamaz; orman kısıtı bugünkü arazi örtüsünden geldiği için kullanılmıyor
     aday = ~np.isnan(L["egim"]) & (L["kisit"] == 0) & (b2000 < BOS_ESIK) & ~np.isnan(b2020)
+    # GHSL seraları da yapı sayıyor (Antalya'da "yeni yapılaşma"nın ≥%14'ü). Örtü altı tarım sınıfı (42) olan ilde
+    # seralar ne yeni yapılaşma ne boş arazi: dışarıda
+    sera = int(np.sum(aday & (L["arazi"] == 42)))
+    aday &= L["arazi"] != 42
     yeni = (b2020 >= YENI_ESIK) & (b2020 - b2000 >= YENI_ESIK)
     bos = b2020 < BOS_ESIK
     gecerli = aday & (yeni | bos)              # arada kalanlar (az yapılaşmış) belirsiz, dışarıda
@@ -151,7 +155,10 @@ def konut(L, profil, il):
         "kaynak": "GHSL GHS-BUILT-S R2023A (AB Ortak Araştırma Merkezi), 2000 ve 2020, 100 m",
         "hedef_tanimi": f"2000'de hücrenin <%{BOS_ESIK / 100:.0f}'i, 2020'de ≥%{YENI_ESIK / 100:.0f}'si yapı",
         "karsit_tanimi": f"2020'de hâlâ <%{BOS_ESIK / 100:.0f} yapı",
-        "model_notu": "Arazi örtüsü kriteri çıkarıldı (bugünkü yapılaşmayı içerdiği için cevabı kopyalardı).",
+        "model_notu": "Arazi örtüsü kriteri çıkarıldı (bugünkü yapılaşmayı içerdiği için cevabı kopyalardı)."
+                      + (f" OSM'deki seralar ({sera * 900 / 1e4:,.0f} ha) dışarıda bırakıldı: GHSL onları yapı sayıyor."
+                         if sera else ""),
+        "n_sera_disarida": sera,
         "n_hedef": int(hedef.sum()), "n_karsit": int((~hedef).sum()),
         **ozet(model, hedef),
         "auc_dogal": auc(dogal, hedef),
@@ -213,17 +220,18 @@ def toprak_deneyi(s, L, gecerli, hedef, il: str) -> dict:
 def tarim(L, profil, il):
     """Bugünkü tarım arazileri, aynı kısıtlardan geçen diğer açık arazilere (çayır, çalılık, çıplak) göre daha yüksek puanlı mı?"""
     s = senaryolar(il)["tarim"]
-    # 41: ağaç tarımı (fındık, çay; yalnızca bazı illerde, bkz. iller.toml agac_tarimi_en_yuksek)
+    # 41: ağaç tarımı (fındık, çay), 42: örtü altı tarım (sera). Yalnızca ayarı olan illerde (iller.toml)
     agac = bool(np.any(L["arazi"] == 41))
-    gecerli = ~np.isnan(L["egim"]) & (L["kisit"] == 0) & np.isin(L["arazi"], [20, 30, 40, 41, 60])
-    hedef = np.isin(L["arazi"], [40, 41])[gecerli]
+    gecerli = ~np.isnan(L["egim"]) & (L["kisit"] == 0) & np.isin(L["arazi"], [20, 30, 40, 41, 42, 60])
+    hedef = np.isin(L["arazi"], [40, 41, 42])[gecerli]
     model = kisitsiz_puan(s, L, haric=("arazi",))[gecerli]
     return {
         "baslik": s.baslik,
         "soru": "Bugün tarım yapılan yerler, diğer açık arazilere göre modelden daha yüksek puan alıyor mu?",
         "hedef_adi": "tarım arazisi",
         "kaynak": "ESA WorldCover 2021, 10 m (modelin arazi örtüsü katmanı)",
-        "hedef_tanimi": "WorldCover tarım arazisi" + (" ve ağaç tarımı (alçaktaki ağaç örtüsü)" if agac else ""),
+        "hedef_tanimi": "WorldCover tarım arazisi" + (" ve ağaç tarımı (alçaktaki ağaç örtüsü)" if agac else "")
+                        + (" ve seralar (OSM)" if np.any(L["arazi"] == 42) else ""),
         "karsit_tanimi": "çayır/mera, çalılık ve çıplak arazi",
         "model_notu": "Arazi örtüsü kriteri çıkarıldı. Hedef bugünkü durum olduğu için bu bir tahmin değil, "
                       "tutarlılık sınamasıdır: model çiftçilerin seçtiği yerlerin mantığını yeniden üretiyor mu?"

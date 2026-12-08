@@ -127,10 +127,11 @@ class Senaryo:
 
 # WorldCover sınıfları: 10 ağaç, 20 çalı, 30 çayır, 40 tarım, 50 yapı, 60 çıplak, 80 su, 90 sulak alan.
 # 41 "ağaç tarımı" WorldCover'da yok: Bazı illerde (Karadeniz) belli yüksekliğin altındaki ağaç örtüsü fındık/çay
-# bahçesi sayılıp 41 yapılır (hazirlik.risk, iller.toml agac_tarimi_en_yuksek). Diğer illerde hiç geçmez.
-ARAZI_KONUT = {50: 1.0, 30: 0.8, 20: 0.7, 60: 0.6, 40: 0.4, 41: 0.4}
-ARAZI_TARIM = {40: 1.0, 41: 0.9, 30: 0.7, 20: 0.4, 60: 0.2}
-ARAZI_GES = {60: 1.0, 30: 1.0, 20: 0.9, 40: 0.3, 41: 0.3}
+# bahçesi sayılıp 41 yapılır (hazirlik.risk, iller.toml agac_tarimi_en_yuksek). 42 "örtü altı tarım": WorldCover'ın
+# yapı saydığı seralar, OSM sera poligonlarından (iller.toml sera). İkisi de yalnızca ayarı olan illerde geçer.
+ARAZI_KONUT = {50: 1.0, 30: 0.8, 20: 0.7, 60: 0.6, 40: 0.4, 41: 0.4, 42: 0.4}
+ARAZI_TARIM = {40: 1.0, 42: 1.0, 41: 0.9, 30: 0.7, 20: 0.4, 60: 0.2}
+ARAZI_GES = {60: 1.0, 30: 1.0, 20: 0.9, 40: 0.3, 41: 0.3, 42: 0.3}
 
 # Kriter eşikleri: "senaryo.kriter" → azalan kriterde (iyi, kötü), artan kriterde (kötü, iyi). İl bunları
 # iller.toml'da değiştirebilir (ör. Trabzon'da konut eğimi). Burada olmayan kriterlerin (taşkın, hizmet, arazi)

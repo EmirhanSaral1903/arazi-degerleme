@@ -18,6 +18,8 @@
 #                           Veri hazırlamada uygulanır (il_hazirla.py <il> --yeniden risk).
 #   heyelan               : true ise NASA küresel heyelan duyarlılık haritası konut senaryosuna kriter olarak girer
 #   egim_siniri           : { senaryo = % }: bundan dik yer o senaryoda kısıtlı (ör. konut = 60)
+#   sera                  : true ise OSM sera poligonlarının içi "örtü altı tarım" (kod 42) sayılır. WorldCover
+#                           seraları yapılaşmış alan sanıyor. Veri hazırlamada uygulanır (--yeniden risk).
 
 [kocaeli]
 ad = "Kocaeli"
@@ -59,3 +61,6 @@ osm = "Antalya, Türkiye"
 bolge = "Akdeniz"
 crs = "EPSG:5254"
 ornek = [36.9300, 30.8300]   # Aksu ovası, kent merkezinin doğusu
+
+[antalya.model]
+sera = true                  # OSM sera binalarının %73'ü WorldCover'da "yapılaşmış alan" (docs/15)

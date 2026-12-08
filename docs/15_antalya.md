@@ -55,9 +55,9 @@ Etkileri:
 
 Narenciye bahçeleri de Trabzon'daki fındık ve İzmir'deki zeytin gibi "ağaç" (%77). Tarla doğru görünüyor (%75).
 
-**Olası düzeltme:** Aşama 13'teki ağaç tarımı gibi il ayarı: OSM sera poligonlarının içindeki WorldCover yapı
-pikselleri yeni bir sınıfa ("örtü altı tarım") çevrilir. Tarımda yüksek puan, konutta orta puan alır. Doğrulamada
-sera pikselleri yeni yapılaşma hedefinden çıkarılır. Bu bir model kararı, henüz yapılmadı.
+**Düzeltme (Aşama 16):** OSM sera poligonlarının içi "örtü altı tarım" sınıfı oldu, doğrulamada seralar yeni
+yapılaşma hedefinden çıkarıldı. Konut AUC'si beklenenin aksine neredeyse değişmedi (0,943 → 0,942), bkz.
+[docs/16](16_sera.md). Aşağıdaki tablolar düzeltmeden önceki hali gösteriyor.
 
 ## Referans noktalar
 
@@ -122,5 +122,5 @@ referansları (seranın bilinen sorunu dahil), doğrulamanın yapısı (fayın d
 
 ## Sıradaki
 
-- **Sera sınıfı:** OSM sera poligonlarıyla "örtü altı tarım" sınıfı ve doğrulamada seraların hedeften çıkarılması.
+- **Sera sınıfı:** Yapıldı, bkz. [docs/16](16_sera.md).
 - **Yeni iller:** İç Anadolu (ör. Konya, Ankara), Doğu ve Güneydoğu Anadolu.

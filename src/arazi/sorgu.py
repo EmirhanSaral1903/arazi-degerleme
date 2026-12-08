@@ -27,7 +27,7 @@ from arazi.mcda import (SINIF_ADLARI, SINIF_SINIRLARI, Senaryo, katman_yolu, kat
 
 ARAZI_ADLARI = {10: "orman", 20: "çalılık", 30: "çayır/mera", 40: "tarım arazisi", 50: "yapılaşmış alan",
                 60: "çıplak arazi", 80: "su yüzeyi", 90: "sulak alan",
-                41: "ağaç tarımı (fındık, çay)"}
+                41: "ağaç tarımı (fındık, çay)", 42: "örtü altı tarım (sera)"}
 KISIT_ADLARI = {1: "su yüzeyi", 2: "korunan alan (tabiat parkı vb.)", 3: "kıyı şeridi (Kıyı Kanunu, 50 m)"}
 HEYELAN_ADLARI = {1: "çok düşük", 2: "düşük", 3: "orta", 4: "yüksek", 5: "çok yüksek"}   # NASA LHASA
 YONLER = ["kuzey", "kuzeydoğu", "doğu", "güneydoğu", "güney", "güneybatı", "batı", "kuzeybatı"]

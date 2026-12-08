@@ -16,7 +16,7 @@ Ege, Akdeniz, Anadolu).
 | Sakarya | Marmara | 0,83 | Fay ilin ortasından geçiyor ama yapılaşma faya ne yaklaşmış ne uzaklaşmış (0,50). [docs/11](docs/11_sakarya.md) |
 | Trabzon | Karadeniz | 0,96 | Medyan eğim %47, fındık uydu verisinde "orman". İle özgü ayarlar: eğim eşikleri, ağaç tarımı, heyelan. [docs/12](docs/12_trabzon.md), [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
-| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyor. [docs/15](docs/15_antalya.md) |
+| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
 
 **🌐 Canlı uygulama: [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/)** · Haritaya tıkla ya da parsel çiz, uygunluk raporunu gör.
 
@@ -54,6 +54,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 13 | İle özgü model ayarları | İl bazında eşikler, sınıf türetme (ağaç tarımı), küresel heyelan duyarlılığı, çözünürlük uyumsuzluğu | ✅ |
 | 14 | İzmir | İlk Ege ili, TM27, büyük il, örneklem büyüklüğünün doğrulamaya etkisi (GES) | ✅ |
 | 15 | Antalya | İlk Akdeniz ili, büyük il için web ızgarası, sınıf karışıklığının (sera) doğrulamaya etkisi | ✅ |
+| 16 | Seralar | Gönüllü veriyle (OSM) uydu sınıflandırmasını düzeltme, tahmini ölçerek sınama | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -558,17 +559,17 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Altyapı | `iller.toml`'da `[<il>.model]`: eşikler, ek kriterler. `senaryolar(il)`, `katmanlar(il)`. Ayarı olmayan il varsayılan modeli kullanır | `src/arazi/mcda.py` |
 | Eğim | Trabzon'da konut %10–40 (Marmara %5–25), tarım %15–50 (%8–25). Yapılaşmış alanın eğim dağılımından | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
-| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyor. [docs/15](docs/15_antalya.md) |
+| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
 | Ağaç tarımı | 800 m altındaki ağaç örtüsü fındık/çay sayılıyor (kod 41, ilin %34'ü). Tarımda kısıtlı alan %73 → %39 | `src/arazi/hazirlik.py` |
 | Eğim sınırı | Konutta %60'tan dik yer kısıtlı (yapıların %99'u %58'den düz). WLC telafi edici: dik yamaç diğer kriterlerle orta puan alıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
-| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyor. [docs/15](docs/15_antalya.md) |
+| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
 | Heyelan | NASA LHASA (1 km) konutta önem 7 ile. Düz yerde etkisiz: 1 km'lik hücre yamacı düz kıyıya taşıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
-| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyor. [docs/15](docs/15_antalya.md) |
+| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
 | Doğrulama | Tarım AUC 0,92 → 0,55: Hedefte artık fındık var, model onu çayırdan ayıramıyor (daha dürüst sonuç) | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
-| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyor. [docs/15](docs/15_antalya.md) |
+| Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
 | Testler | 2 yeni test (toplam 80) | `tests/test_iller.py` |
 
 ## Aşama 14'te neler yapıldı?
@@ -592,6 +593,14 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Doğrulama | Konut 0,94 (seralarla şişkin olabilir), tarım 0,91, GES 0,80. Fay ilk kez doğru yönde (0,59): faylar dağda, yapılaşma kıyı ovasında | [docs/15](docs/15_antalya.md) |
 | Web ızgarası | Büyük illerde en çok 4 milyon piksel (İzmir 121 m, Antalya 135 m). İzmir'in bellekteki katmanları 470 → ~200 MB. Küçük iller değişmedi | `src/arazi/webharita.py` |
 | Testler | 3 yeni test (toplam 87) | `tests/test_iller.py` |
+
+## Aşama 16'da neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| Örtü altı tarım | OSM'deki 76.665 sera poligonunun içi yeni sınıf (42, 157 km²). Tarımda tam puan, artık "yapı" diye kısıtlı değil | `src/arazi/hazirlik.py` |
+| Doğrulama | Seralar yeni yapılaşma hedefinden çıkarıldı (−%14). Konut AUC 0,943 → 0,942: "şişkin" tahmini yanlıştı | [docs/16](docs/16_sera.md) |
+| Sınır | Yalnızca OSM'de çizilmiş seralar düzeliyor. Sera konutta ve GES'te hâlâ yüksek puanlı | [docs/16](docs/16_sera.md) |
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 

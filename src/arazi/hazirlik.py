@@ -8,7 +8,7 @@ Notebook'lar Kocaeli üzerinden yöntemi adım adım anlatır. Burada aynı adı
     dem       Copernicus DEM 30 m → referans ızgara, eğim, bakı                      dem.tif, egim.tif, baki.tif
     mesafe    yollara, hizmetlere, merkezlere uzaklık; hastaneye sürüş süresi        mesafe_*.tif, sure_hastane.tif
     risk      arazi örtüsü (WorldCover), diri faylar (GEM), HAND, kıyı, korunan alan, kısıt   arazi_ortusu.tif, ...
-              ilde açıksa (iller.toml [<il>.model]): ağaç tarımı sınıfı, heyelan duyarlılığı     heyelan.tif
+              ilde açıksa (iller.toml [<il>.model]): ağaç tarımı, örtü altı tarım, heyelan          heyelan.tif
 
 Komut satırı: scripts/il_hazirla.py
 """
@@ -334,6 +334,31 @@ def agac_tarimi(arazi: np.ndarray, z: np.ndarray, en_yuksek: float) -> np.ndarra
     return arazi
 
 
+def seralar(kara_gdf: gpd.GeoDataFrame, crs) -> gpd.GeoDataFrame:
+    """OSM sera alanları ve sera binaları (landuse=greenhouse_horticulture, building=greenhouse)."""
+    ox = _osm()
+    from osmnx._errors import InsufficientResponseError
+    try:
+        f = ox.features_from_polygon(_sorgu_alani(kara_gdf), {"landuse": "greenhouse_horticulture",
+                                                              "building": "greenhouse"}).to_crs(crs)
+    except InsufficientResponseError:
+        return gpd.GeoDataFrame(geometry=[], crs=crs)
+    return f[f.geom_type.isin(["Polygon", "MultiPolygon"])][["geometry"]].reset_index(drop=True)
+
+
+def ortu_alti_tarim(arazi: np.ndarray, sera: gpd.GeoDataFrame, tr) -> np.ndarray:
+    """OSM seralarının içindeki pikseller (su hariç) → örtü altı tarım (42).
+
+    WorldCover seraların ~%73'ünü yapılaşmış alan (50) sayıyor: Plastik ve cam örtü uydudan çatı gibi görünüyor
+    (Antalya, bkz. docs/16). OSM'de kayıtlı olmayan seralar yapı olarak kalır.
+    """
+    arazi = arazi.copy()
+    if len(sera):
+        m = rasterize(((g, 1) for g in sera.geometry), out_shape=arazi.shape, transform=tr, fill=0, dtype="uint8") == 1
+        arazi[m & (arazi != 0) & ~np.isin(arazi, [80, 90])] = 42
+    return arazi
+
+
 def heyelan(shape, tr, crs, kara) -> np.ndarray:
     """NASA LHASA küresel heyelan duyarlılık haritası (Stanley ve Kirschbaum 2017, 2023 sürümü, ~1 km).
 
@@ -371,6 +396,11 @@ def risk(il: str):
     model = il_bilgisi(il).model
     if model.get("agac_tarimi_en_yuksek"):
         arazi = agac_tarimi(arazi, z, model["agac_tarimi_en_yuksek"])
+    if model.get("sera"):
+        sera = seralar(kara_gdf, crs)
+        arazi = ortu_alti_tarim(arazi, sera, tr)
+        sera.to_file(v, layer="seralar", driver="GPKG")
+        print(f"  {len(sera):,} sera poligonu, örtü altı tarım {np.sum(arazi == 42) * tr.a ** 2 / 1e6:,.0f} km²")
 
     fay = faylar(kutu, crs)
     mesafe_fay = _mesafe(fay.geometry, z.shape, tr, kara, pay_piksel=FAY_PAYI // PIKSEL)

@@ -164,9 +164,12 @@ def test_antalya_referans_noktalar():
     assert il_bilgisi("antalya").crs == "EPSG:5254" and il_bilgisi("antalya").bolge == "Akdeniz"
     ova = nokta_sorgula(36.93, 30.83, il="antalya")            # Aksu ovası: düz, yapılaşmış
     assert ova.ilce == "Aksu" and ova.senaryolar["konut"].puan == pytest.approx(89, abs=1)
-    # Bilinen sorun (docs/15): Kumluca seraları WorldCover'da "yapılaşmış alan" → konutta yüksek, tarımda kısıtlı
-    sera = nokta_sorgula(36.37, 30.29, il="antalya")
-    assert sera.senaryolar["tarim"].kisit_nedeni == "mevcut yapılaşmış alan" and sera.senaryolar["konut"].puan > 90
+    # Kumluca: WorldCover seraları "yapı" sanıyor. OSM'deki seralar örtü altı tarım (42), tarımda çok uygun (docs/16)
+    sera = nokta_sorgula(36.3692, 30.2925, il="antalya")
+    t = sera.senaryolar["tarim"]
+    assert t.sinif == "Çok uygun" and "örtü altı tarım" in next(k.ham for k in t.kriterler if k.ad == "arazi")
+    # OSM'de kayıtlı olmayan sera yapı olarak kalıyor (300 m ötede)
+    assert nokta_sorgula(36.37, 30.29, il="antalya").senaryolar["tarim"].kisit_nedeni == "mevcut yapılaşmış alan"
 
 
 def test_antalya_dogrulama():
@@ -174,6 +177,7 @@ def test_antalya_dogrulama():
     assert set(r) == {"konut", "tarim", "ges"} and r["ges"]["n_hedef"] > 1000
     assert r["konut"]["kriter_auc"]["fay"] > 0.55                # ilk kez doğru yönde: yapılaşma faydan uzakta
     assert r["konut"]["fay_5km"]["hedef_payi"] < r["konut"]["fay_5km"]["alan_payi"]
+    assert r["konut"]["n_sera_disarida"] > 20_000               # seralar yeni yapılaşma hedefinden çıkarıldı
 
 
 def test_buyuk_ilde_web_izgarasi_kabalasir():
