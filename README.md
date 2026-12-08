@@ -8,6 +8,11 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 
 **🌐 Canlı uygulama: [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/)** · Haritaya tıkla ya da parsel çiz, uygunluk raporunu gör.
 
+![Web arayüzü demosu](docs/img/demo.gif)
+
+*Gölcük kıyısı konut için 77 puan alıyor, kaybının çoğu faya yakınlıktan. Fayın önemi 8'den 1'e indirilince puan 98'e çıkıyor
+ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir değer yargısına bağlı.*
+
 > Bu proje öğrenme ve portfolyo amaçlıdır. Skorlar bir "piyasa değeri" değil, seçilen kriterlere
 > göre göreli bir uygunluk göstergesidir. İmar durumu gibi belirleyici bilgiler içermez.
 
@@ -84,6 +89,8 @@ Parsel sorgusu için `--wkt "POLYGON ((...))"` kullan. Ayrıntılar: [docs/06_so
 ## Web arayüzü
 
 Haritaya tıkla ya da bir parsel çiz. Konut, tarım ve GES puanları nedenleriyle birlikte gelir.
+Kenar çubuğundaki **⚖️ Ağırlıkları değiştir** ile kriterlerin önemini kendin belirleyebilirsin.
+Ağırlıklar AHP ile yeniden hesaplanır, harita ve rapor anında güncellenir.
 
 **Canlı:** <https://arazi-degerleme.streamlit.app/>. Uzun süre kullanılmazsa uyku moduna geçer, ilk açılış ~30 sn sürebilir.
 
@@ -96,6 +103,16 @@ uv run --extra web streamlit run web/app.py
 
 Küçültülmüş veri paketi repoda olduğu için notebook çalıştırmaya gerek yoktur.
 Mimari, yayına alma adımları ve yuvarlamanın etkisi: [docs/07_web.md](docs/07_web.md).
+
+## Testler
+
+```bash
+uv run pytest
+```
+
+36 test: üyelik fonksiyonları, AHP tutarlılığı, kısıtlar, referans noktaların puanları (Çayırova 92, Gölcük 77),
+özel ağırlıklar ve web haritasının hazır PNG'lerle aynı olması. Testler repodaki web veri paketiyle çalışır,
+her push'ta GitHub Actions'ta otomatik koşar.
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
@@ -119,6 +136,7 @@ docs/             aşama notları ve öğrenilenler
 outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
 web/              Streamlit uygulaması, küçültülmüş veri paketi ve harita katmanları
 scripts/          web veri paketini üreten script
+tests/            pytest testleri (GitHub Actions'ta her push'ta çalışır)
 ```
 
 ## Veri kaynakları

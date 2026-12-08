@@ -27,9 +27,13 @@ data/processed (13 katman, ~77 MB, git'e girmez)
         └──► web/katmanlar/   EPSG:3857 renkli PNG'ler + sınırlar (~4 MB, repoda)
 
 web/app.py
-  harita   : folium (OSM altlık + ImageOverlay + ilçe sınırları + çizim aracı)
+  harita   : folium (OSM altlık + ilçe sınırları + çizim aracı)
+             + dinamik gruplar: uygunluk katmanı, seçili nokta/parsel
   sorgu    : arazi.sorgu.nokta_sorgula / alan_sorgula  ← web/veri (ARAZI_VERI_DIR)
+  ağırlık  : kenar çubuğu → önem puanları (1–9) → mcda.onemlerden_agirliklar (AHP) → harita + rapor
   rapor    : puanlar, öneri, güçlü ve zayıf yönler, katkı/kayıp grafiği
+
+src/arazi/webharita.py   web ızgarası, EPSG:3857'ye taşıma, renklendirme (script ve uygulama ortak)
 ```
 
 - **Aynı model, ayrı veri klasörü:** `config.py` veri klasörünü `ARAZI_VERI_DIR` ortam değişkeninden okuyor.
@@ -38,6 +42,32 @@ web/app.py
   renklendirildi ve PNG olarak `ImageOverlay` ile sınırlarına oturtuldu. Tile sunucusu gerektirmiyor.
 - **Önbellek:** `st.cache_data` PNG'leri, ilçe sınırlarını ve sorgu sonuçlarını bellekte tutuyor.
   Aynı noktaya ikinci tıklama anında gelir.
+
+## Ağırlıkları kullanıcı belirliyor
+
+Aşama 5'in en önemli dersi, sonucun büyük ölçüde **değer yargısına** (özellikle fay ağırlığına) bağlı olmasıydı.
+Arayüz bunu kullanıcının kendisinin görmesini sağlıyor:
+
+- Kenar çubuğunda haritadaki senaryonun her kriteri için 1–9 önem kaydırıcısı var. *Uygula*'ya basınca
+  ağırlıklar Aşama 5'teki AHP ile yeniden hesaplanır ve CR gösterilir.
+- **Harita anında yeniden hesaplanır:** 13 katman bir kez web ızgarasına (EPSG:3857, 80 m) taşınıp bellekte tutuluyor (~96 MB).
+  Yeni ağırlıkla puanlama ve PNG ~1 sn sürüyor. Varsayılan ağırlıkta hazır PNG kullanılıyor.
+- `nearest` örnekleme her katmanda aynı kaynak pikseli seçtiği için "önce taşı, sonra puanla" ile
+  "önce puanla, sonra taşı" piksel piksel aynı sonucu veriyor. Bunu bir test kontrol ediyor.
+- Örnek: Gölcük kıyısı (40,717 / 29,820) varsayılan ağırlıkla 77. Fay önemi 8 → 1 olunca 98.
+
+## Testler
+
+`uv run pytest`: 36 test, repodaki web veri paketiyle çalışır ve her push'ta GitHub Actions'ta koşar
+([`.github/workflows/test.yml`](../.github/workflows/test.yml)).
+
+| Dosya | Ne kontrol ediyor |
+|---|---|
+| `tests/test_mcda.py` | Üyelik fonksiyonları 0–1 aralığında, AHP tutarlı matriste CR = 0, senaryo CR < 0,10, kısıt = 0, il dışı = NaN |
+| `tests/test_sorgu.py` | Referans puanlar (Çayırova 92/87/86, Gölcük 77), katkı + kayıp = 100, deniz ve il dışı hatası, alan sorgusu |
+| `tests/test_webharita.py` | Renklendirme, harita sınırları, anlık hesaplanan harita = repodaki PNG |
+
+Son test bir **bayatlık alarmı**: Model değişip `scripts/web_veri.py` yeniden çalıştırılmazsa kırmızıya döner.
 
 ## Yuvarlamanın etkisi
 
@@ -59,6 +89,12 @@ Kategorik katmanlar (arazi örtüsü, kısıt) aynen kaldı.
 2. **Çizim kayboluyordu:** Poligon çizerken her köşe tıklaması "nokta tıklaması" olarak sunucuya gidiyor, sayfa yeniden
    çalışıyor ve yarım çizim siliniyordu. Çözüm: **Nokta / Parsel** modu. Her mod `st_folium`'dan yalnızca kendi olayını istiyor.
 3. **Altlık:** CARTO altlığı anahtar istediği için filigran gösteriyordu. Varsayılan OSM yapıldı. Sade gri ve uydu görüntüsü katman menüsünde.
+4. **Görünüm sıfırlanıyordu:** Noktaya tıklayınca işaretçi eklenir, ağırlık değişince katman değişir. İkisinde de haritanın HTML'i
+   değiştiği için `st_folium` haritayı sıfırdan çiziyor, kullanıcının yakınlaştırdığı görünüm kayboluyordu.
+   Değişen katmanlar `feature_group_to_add` ile "dinamik" gruplara taşındı. Ana harita artık sabit, görünüm korunuyor.
+5. **Bulanık pikseller:** Yakınlaşınca tarayıcı 80 m pikselleri yumuşatıyordu. `pixelated=True` ile raster olduğu belli, net kareler.
+6. **"Varsayılana dön" kaydırıcıyı sıfırlamıyordu:** Puan sıfırlanıyor ama form içindeki kaydırıcı eski değeri gösteriyordu.
+   Widget durumunu silmek yerine varsayılan değeri yazmak gerekti.
 
 ## Yayına alma (Streamlit Community Cloud, ücretsiz)
 
@@ -92,7 +128,7 @@ Not: Ücretsiz uygulamalar bir süre kullanılmazsa uyku moduna geçer. İlk aç
 
 ## Kendin dene
 
-1. Sidebar'a "fay ağırlığı" kaydırıcısı ekle ve puanı anlık yeniden hesapla (`uygunluk(senaryo, L, agirliklar=...)`).
+1. Ağırlık kaydırıcılarıyla Gölcük, Kartepe ve Başiskele'nin "çok uygun" alana girmesi için fay öneminin kaça inmesi gerekiyor?
 2. Alan raporunu CSV veya PDF olarak indirme düğmesi ekle (`st.download_button`).
 3. Parsel modunda çizilen alanın sınıf dağılımını pasta grafikle göster.
 

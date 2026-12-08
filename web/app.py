@@ -190,34 +190,38 @@ with sol:
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         attr="Esri World Imagery", name="Uydu görüntüsü", show=False,
     ).add_to(m)
-    if senaryo in ONEMLER:
-        katman = ozel_png_data_url(senaryo, json.dumps(ONEMLER[senaryo], sort_keys=True))
-    else:
-        katman = png_data_url(bilgi[senaryo]["dosya"])   # varsayılan ağırlıklar: hazır PNG
-    folium.raster_layers.ImageOverlay(
-        image=katman, bounds=bilgi[senaryo]["sinirlar"],
-        opacity=saydamlik, name=f"Uygunluk: {bilgi[senaryo]['baslik']}",
-    ).add_to(m)
     folium.GeoJson(
         ilce_geojson(), name="İlçe sınırları",
         style_function=lambda _: {"color": "#333", "weight": 1, "fillOpacity": 0},
         tooltip=folium.GeoJsonTooltip(fields=["ilce"], labels=False),
     ).add_to(m)
-    secili = st.session_state.get("secili")
     if mod == "Parsel":
         Draw(draw_options={"polyline": False, "circle": False, "circlemarker": False, "marker": False,
                            "polygon": True, "rectangle": True},
              edit_options={"edit": False}).add_to(m)
-        if secili and secili[0] == "alan":
-            folium.GeoJson(mapping(_wkt.loads(secili[1])), name="Seçili parsel",
-                           style_function=lambda _: {"color": "#2166ac", "weight": 2, "fillOpacity": 0.1}).add_to(m)
-    if secili and secili[0] == "nokta":
-        folium.Marker(secili[1], icon=folium.Icon(color="blue", icon="info-sign")).add_to(m)
-    folium.LayerControl(collapsed=True).add_to(m)
+
+    # Değişen katmanlar (uygunluk katmanı, seçili nokta/parsel) ana haritaya değil, "dinamik" gruplara eklenir.
+    # Ana haritanın HTML'i değişirse st_folium haritayı sıfırdan çizer ve kullanıcının yakınlaştırdığı görünüm kaybolur.
+    if senaryo in ONEMLER:
+        katman = ozel_png_data_url(senaryo, json.dumps(ONEMLER[senaryo], sort_keys=True))
+    else:
+        katman = png_data_url(bilgi[senaryo]["dosya"])   # varsayılan ağırlıklar: hazır PNG
+    uygunluk_grubu = folium.FeatureGroup(name=f"Uygunluk: {bilgi[senaryo]['baslik']}")
+    folium.raster_layers.ImageOverlay(image=katman, bounds=bilgi[senaryo]["sinirlar"],
+                                      opacity=saydamlik).add_to(uygunluk_grubu)
+    secim_grubu = folium.FeatureGroup(name="Seçim")
+    secili = st.session_state.get("secili")
+    if secili and secili[0] == "alan":
+        folium.GeoJson(mapping(_wkt.loads(secili[1])),
+                       style_function=lambda _: {"color": "#2166ac", "weight": 3, "fillOpacity": 0.1}).add_to(secim_grubu)
+    elif secili and secili[0] == "nokta":
+        folium.Marker(secili[1], icon=folium.Icon(color="blue", icon="info-sign")).add_to(secim_grubu)
 
     # Her mod yalnızca kendi olayını dinler. Yoksa çizim sırasındaki her köşe tıklaması
     # "nokta tıklaması" olarak sunucuya gidip sayfayı yeniden çalıştırıyor ve yarım çizim kayboluyordu.
     cikti = st_folium(m, key=f"harita_{mod}", height=620, use_container_width=True,
+                      feature_group_to_add=[uygunluk_grubu, secim_grubu],
+                      layer_control=folium.LayerControl(collapsed=True), pixelated=True,  # raster pikselleri bulanıklaşmasın
                       returned_objects=["last_active_drawing"] if mod == "Parsel" else ["last_clicked"])
 
 # --------------------------------------------------------------------------------------
