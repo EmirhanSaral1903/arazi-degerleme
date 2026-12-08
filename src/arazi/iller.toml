@@ -45,3 +45,10 @@ agac_tarimi_en_yuksek = 800  # OSM'deki tarım alanlarında kalan ağaç örtüs
 heyelan = true
 egim_siniri = { konut = 60 }  # yapılaşmış alanın %99'u %58'den düz. (Kocaeli, Sakarya: ~%0)
 esikler = { "konut.egim" = [10, 40], "tarim.egim" = [15, 50] }   # Marmara: konut [5, 25], tarım [8, 25]
+
+[izmir]
+ad = "İzmir"
+osm = "İzmir, Türkiye"
+bolge = "Ege"
+crs = "EPSG:5253"
+ornek = [38.1650, 27.3600]   # Torbalı ovası

@@ -1,0 +1,47 @@
+{
+  "konut": {
+    "baslik": "Konut",
+    "dosya": "uygunluk_konut.png",
+    "kararlilik_dosya": "kararlilik_konut.png",
+    "sinirlar": [
+      [
+        37.80478819972799,
+        26.216302885526634
+      ],
+      [
+        39.387464711273715,
+        28.51958327400909
+      ]
+    ]
+  },
+  "tarim": {
+    "baslik": "Tarım",
+    "dosya": "uygunluk_tarim.png",
+    "kararlilik_dosya": "kararlilik_tarim.png",
+    "sinirlar": [
+      [
+        37.80478819972799,
+        26.216302885526634
+      ],
+      [
+        39.387464711273715,
+        28.51958327400909
+      ]
+    ]
+  },
+  "ges": {
+    "baslik": "Güneş enerjisi (GES)",
+    "dosya": "uygunluk_ges.png",
+    "kararlilik_dosya": "kararlilik_ges.png",
+    "sinirlar": [
+      [
+        37.80478819972799,
+        26.216302885526634
+      ],
+      [
+        39.387464711273715,
+        28.51958327400909
+      ]
+    ]
+  }
+}

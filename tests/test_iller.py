@@ -139,3 +139,20 @@ def test_trabzon_dogrulama():
     # fındık bahçeleri de hedefte: hedef ~230 kat büyüdü, AUC 0,92'den ~0,55'e düştü (asıl zor soru artık içeride)
     assert r["tarim"]["n_hedef"] > 1_000_000 and r["tarim"]["auc"] < 0.7
     assert 0.55 < r["konut"]["kriter_auc"]["heyelan"] < 0.7
+
+
+# --- İzmir -------------------------------------------------------------------------------
+def test_izmir_tm27_ve_referans_nokta():
+    from arazi.sorgu import nokta_sorgula
+    assert il_bilgisi("izmir").crs == "EPSG:5253" and il_bilgisi("izmir").bolge == "Ege"
+    assert senaryolar("izmir") is SENARYOLAR                   # ayar yok: varsayılan model
+    ova = nokta_sorgula(38.165, 27.36, il="izmir")       # Torbalı ovası (27,36 D): düz, yapılaşmış
+    assert ova.ilce == "Torbalı" and ova.senaryolar["konut"].puan == pytest.approx(90, abs=1)
+
+
+def test_izmir_dogrulama():
+    r = json.loads((web_dizini("izmir") / "katmanlar" / "dogrulama.json").read_text(encoding="utf-8"))
+    assert set(r) == {"konut", "tarim", "ges"}
+    assert r["ges"]["n_hedef"] > 1000                           # ilk kez yeterli GES örneği (OSM'de 783 santral)
+    assert r["konut"]["kriter_auc"]["fay"] < 0.45               # Kocaeli gibi: yapılaşma graben ovalarında, faya yakın
+    assert r["konut"]["fay_5km"]["hedef_payi"] > r["konut"]["fay_5km"]["alan_payi"]

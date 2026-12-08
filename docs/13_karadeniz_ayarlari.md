@@ -160,4 +160,4 @@ ilin kendi katman ve senaryo listesini kullanıyor.
 
 - **Fındık senaryosu:** Tarımın "düz yer" varsayımı fındığa uymuyor.
 - **Taşkın:** Karadeniz'in sık dere ağında HAND eşikleri neredeyse her vadi tabanını işaretliyor (Aşama 12, bulgu 3).
-- **Yeni iller:** Ege, Akdeniz, İç Anadolu.
+- **Yeni iller:** İzmir eklendi, bkz. [docs/14](14_izmir.md). Sırada Akdeniz, İç Anadolu.

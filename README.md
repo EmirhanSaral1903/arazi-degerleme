@@ -15,6 +15,7 @@ Ege, Akdeniz, Anadolu).
 | Kocaeli | Marmara | 0,80 | Yapılaşma fay hattına yığılmış (fay AUC 0,23) |
 | Sakarya | Marmara | 0,83 | Fay ilin ortasından geçiyor ama yapılaşma faya ne yaklaşmış ne uzaklaşmış (0,50). [docs/11](docs/11_sakarya.md) |
 | Trabzon | Karadeniz | 0,96 | Medyan eğim %47, fındık uydu verisinde "orman". İle özgü ayarlar: eğim eşikleri, ağaç tarımı, heyelan. [docs/12](docs/12_trabzon.md), [docs/13](docs/13_karadeniz_ayarlari.md) |
+| İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 
 **🌐 Canlı uygulama: [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/)** · Haritaya tıkla ya da parsel çiz, uygunluk raporunu gör.
 
@@ -50,6 +51,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 11 | Sakarya | İkinci il, iller arası karşılaştırma, öğrenilen ağırlıkların ile özgü olması | ✅ |
 | 12 | Trabzon | İlk Karadeniz ili, TM39, modelin aktarılabilirliğinin sınırları | ✅ |
 | 13 | İle özgü model ayarları | İl bazında eşikler, sınıf türetme (ağaç tarımı), küresel heyelan duyarlılığı, çözünürlük uyumsuzluğu | ✅ |
+| 14 | İzmir | İlk Ege ili, TM27, büyük il, örneklem büyüklüğünün doğrulamaya etkisi (GES) | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -450,7 +452,7 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-80 test. Kapsadıkları:
+83 test. Kapsadıkları:
 
 - üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
 - referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
@@ -466,7 +468,8 @@ uv run pytest
 - Sakarya: referans noktaların puanları (Adapazarı ovası, faya 0,4 km'deki Arifiye), doğrulama sonucunun yapısı,
 - Trabzon: TM39, Yomra ve Maçka referansları, doğrulamanın yapısı,
 - ile özgü ayarlar: ayarsız illerin varsayılan modeli kullanması, Trabzon'un eşikleri ve heyelan kriteri, düz yerde
-  heyelan cezası olmaması, yanlış eşik adında hata.
+  heyelan cezası olmaması, yanlış eşik adında hata,
+- İzmir: TM27, Torbalı referansı, doğrulamanın yapısı (GES örneği, fayın ters çalışması).
 
 Testler repodaki web veri paketiyle çalışır, her push'ta GitHub Actions'ta otomatik koşar.
 
@@ -551,11 +554,26 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 |---|---|---|
 | Altyapı | `iller.toml`'da `[<il>.model]`: eşikler, ek kriterler. `senaryolar(il)`, `katmanlar(il)`. Ayarı olmayan il varsayılan modeli kullanır | `src/arazi/mcda.py` |
 | Eğim | Trabzon'da konut %10–40 (Marmara %5–25), tarım %15–50 (%8–25). Yapılaşmış alanın eğim dağılımından | [docs/13](docs/13_karadeniz_ayarlari.md) |
+| İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Ağaç tarımı | 800 m altındaki ağaç örtüsü fındık/çay sayılıyor (kod 41, ilin %34'ü). Tarımda kısıtlı alan %73 → %39 | `src/arazi/hazirlik.py` |
 | Eğim sınırı | Konutta %60'tan dik yer kısıtlı (yapıların %99'u %58'den düz). WLC telafi edici: dik yamaç diğer kriterlerle orta puan alıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
+| İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Heyelan | NASA LHASA (1 km) konutta önem 7 ile. Düz yerde etkisiz: 1 km'lik hücre yamacı düz kıyıya taşıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
+| İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Doğrulama | Tarım AUC 0,92 → 0,55: Hedefte artık fındık var, model onu çayırdan ayıramıyor (daha dürüst sonuç) | [docs/13](docs/13_karadeniz_ayarlari.md) |
+| İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Testler | 2 yeni test (toplam 80) | `tests/test_iller.py` |
+
+## Aşama 14'te neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| İzmir | İlk Ege ili, TM27 (EPSG:5253), 11.969 km². ~25 dakikada hazırlandı, web paketi 96 MB. Model ayarı gerekmedi | `web/iller/izmir/` |
+| Arazi örtüsü | Tarla doğru görünüyor (OSM tarlalarının %81'i tarım), zeytinlik ve meyve bahçeleri yine "ağaç" (%63) | [docs/14](docs/14_izmir.md) |
+| Doğrulama | Konut 0,82, tarım 0,86. Fay ve taşkın ters: yapılaşma graben ovalarında | [docs/14](docs/14_izmir.md) |
+| GES | OSM'de 783 santral: ilk gerçek sınama. AUC 0,63, önceki illerin 0,83–0,89'u küçük örnekten | [docs/14](docs/14_izmir.md) |
+| Düzeltme | GES sorgusunda Overpass 413: sadeleştirilmiş il sınırı | `scripts/dogrulama.py` |
+| Testler | 2 yeni test, web paketi testi İzmir için de çalışıyor (toplam 83) | `tests/test_iller.py` |
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 

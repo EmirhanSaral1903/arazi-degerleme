@@ -243,7 +243,10 @@ def ges(L, profil, il):
     from arazi.osm import osm_ayarla
     osm_ayarla()
     s = senaryolar(il)["ges"]
-    sinir = gpd.read_file(ham_dizini(il) / "sinir.gpkg", layer="il_sinir_osm").to_crs(4326).union_all()
+    # Ayrıntılı sınır Overpass'ta "413: istek çok büyük" hatası veriyor (İzmir): sadeleştirilmiş hali yeter,
+    # santraller sonra ızgaraya rasterlanıp kara maskesiyle kesiliyor
+    sinir = gpd.read_file(ham_dizini(il) / "sinir.gpkg", layer="il_sinir_osm").to_crs(profil["crs"])
+    sinir = sinir.dissolve().buffer(1000).simplify(200).to_crs(4326).iloc[0]
     f = ox.features_from_polygon(sinir, {"power": ["plant", "generator"]})
     gunes = (f.get("plant:source") == "solar") | (f.get("generator:source") == "solar")
     f = f[gunes & f.geom_type.isin(["Polygon", "MultiPolygon"])].to_crs(profil["crs"])
