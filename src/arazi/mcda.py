@@ -198,6 +198,15 @@ for _s in SENARYOLAR.values():
     agirliklari_hesapla(_s)
 
 
+def onemlerden_agirliklar(senaryo: Senaryo, onemler: dict) -> tuple[dict, float]:
+    """Kullanıcının verdiği önem puanlarıyla (1–9) AHP ağırlıkları ve CR. Verilmeyen kriter varsayılan önemini korur.
+
+    Senaryonun kendisini değiştirmez (web arayüzündeki "ne olurdu?" denemeleri için).
+    """
+    w, cr = ahp(ikili_matris([onemler.get(k.ad, k.onem) for k in senaryo.kriterler]))
+    return {k.ad: float(wi) for k, wi in zip(senaryo.kriterler, w)}, float(cr)
+
+
 # --------------------------------------------------------------------------------------
 # Puanlama
 # --------------------------------------------------------------------------------------

@@ -20,15 +20,12 @@ KATMAN_HEDEF = ROOT / "web" / "katmanlar"
 os.environ["ARAZI_VERI_DIR"] = str(HEDEF)
 
 import geopandas as gpd  # noqa: E402
-import matplotlib  # noqa: E402
 import numpy as np  # noqa: E402
 import rasterio  # noqa: E402
-from PIL import Image  # noqa: E402
-from rasterio.transform import array_bounds  # noqa: E402
-from rasterio.warp import Resampling, calculate_default_transform, reproject, transform_bounds  # noqa: E402
 
 from arazi.mcda import KATMANLAR, SENARYOLAR, katman_yolu, uygunluk  # noqa: E402
 from arazi.raster import oku  # noqa: E402
+from arazi.webharita import enlem_boylam_sinirlari, png_bayt, webe_tasi  # noqa: E402
 
 # katman: yuvarlama adımı. Kategorik katmanlar (arazi, kisit) olduğu gibi kalır
 HASSASIYET = {
@@ -38,7 +35,6 @@ HASSASIYET = {
     "hastane": 0.1,   # dakika
     "yol": 10, "arter": 10, "egitim": 10, "market": 10, "merkez": 10, "fay": 10, "akarsu": 10,  # m
 }
-WEB_PIKSEL = 80  # m (EPSG:3857; Kocaeli enleminde yerde ~60 m). Görüntü için yeterli, PNG boyutunu küçük tutar
 
 
 def veri_paketi():
@@ -72,30 +68,13 @@ def harita_katmanlari():
     KATMAN_HEDEF.mkdir(parents=True, exist_ok=True)
     L = {ad: oku(katman_yolu(ad))[0] for ad in KATMANLAR}
     _, profil = oku(katman_yolu("egim"))
-    sinirlar = array_bounds(profil["height"], profil["width"], profil["transform"])  # (batı, güney, doğu, kuzey)
-    tr, w, h = calculate_default_transform(profil["crs"], "EPSG:3857", profil["width"], profil["height"],
-                                           *sinirlar, resolution=WEB_PIKSEL)
-    renk = matplotlib.colormaps["RdYlGn"]
     bilgi = {}
     for ad, senaryo in SENARYOLAR.items():
-        puan = uygunluk(senaryo, L)
-        hedef = np.full((h, w), np.nan, dtype="float32")
-        reproject(puan, hedef, src_transform=profil["transform"], src_crs=profil["crs"],
-                  # nearest: "average" kısıtlı (0) ve yüksek puanlı pikselleri karıştırıp sahte düşük puanlı benekler üretiyordu
-                  dst_transform=tr, dst_crs="EPSG:3857", resampling=Resampling.nearest,
-                  src_nodata=np.nan, dst_nodata=np.nan)
-
-        rgba = (renk(np.clip((np.nan_to_num(hedef) - 20) / 80, 0, 1)) * 255).astype("uint8")
-        rgba[..., 3] = 200                                   # uygunluk: hafif saydam
-        rgba[hedef < 1] = (150, 150, 150, 110)               # kısıtlı (0): yarı saydam gri
-        rgba[np.isnan(hedef)] = (0, 0, 0, 0)                 # veri yok: tamamen saydam
+        hedef = webe_tasi(uygunluk(senaryo, L), profil)
         dosya = KATMAN_HEDEF / f"uygunluk_{ad}.png"
-        Image.fromarray(rgba, "RGBA").save(dosya, optimize=True)
-
-        bati, guney, dogu, kuzey = transform_bounds("EPSG:3857", "EPSG:4326",
-                                                    tr.c, tr.f + h * tr.e, tr.c + w * tr.a, tr.f)
-        bilgi[ad] = {"baslik": senaryo.baslik, "dosya": dosya.name, "sinirlar": [[guney, bati], [kuzey, dogu]]}
-        print(f"{dosya.name:22s} {w}×{h}  {dosya.stat().st_size / 1e6:.1f} MB")
+        dosya.write_bytes(png_bayt(hedef, optimize=True))
+        bilgi[ad] = {"baslik": senaryo.baslik, "dosya": dosya.name, "sinirlar": enlem_boylam_sinirlari(profil)}
+        print(f"{dosya.name:22s} {hedef.shape[1]}×{hedef.shape[0]}  {dosya.stat().st_size / 1e6:.1f} MB")
     (KATMAN_HEDEF / "katmanlar.json").write_text(json.dumps(bilgi, ensure_ascii=False, indent=2), encoding="utf-8")
 
 

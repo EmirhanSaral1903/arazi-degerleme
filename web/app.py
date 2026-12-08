@@ -28,8 +28,10 @@ from shapely import wkt as _wkt  # noqa: E402
 from shapely.geometry import mapping, shape  # noqa: E402
 from streamlit_folium import st_folium  # noqa: E402
 
-from arazi.mcda import SENARYOLAR  # noqa: E402
+from arazi.mcda import KATMANLAR, SENARYOLAR, katman_yolu, onemlerden_agirliklar, uygunluk  # noqa: E402
+from arazi.raster import oku  # noqa: E402
 from arazi.sorgu import KapsamDisi, alan_sorgula, kriter_tablosu, nokta_sorgula, rapor  # noqa: E402
+from arazi.webharita import png_bayt, webe_tasi  # noqa: E402
 
 GITHUB = "https://github.com/EmirhanSaral1903/arazi-degerleme"
 MERKEZ = (40.85, 29.85)
@@ -59,14 +61,38 @@ def ilce_geojson() -> str:
     return ilceler[["ilce", "geometry"]].to_json()
 
 
-@st.cache_data(show_spinner=False)
-def nokta(enlem: float, boylam: float):
-    return nokta_sorgula(enlem, boylam)
+@st.cache_resource(show_spinner="Harita katmanları yükleniyor (ilk seferde ~10 sn)...")
+def web_katmanlari() -> dict:
+    """13 katmanın web ızgarasındaki (EPSG:3857, 80 m) hali. Özel ağırlıklı harita bunlardan anlık hesaplanır."""
+    return {ad: webe_tasi(*oku(katman_yolu(ad))) for ad in KATMANLAR}
+
+
+@st.cache_data(max_entries=20, show_spinner="Harita yeni ağırlıklarla hesaplanıyor...")
+def ozel_png_data_url(senaryo: str, onemler_json: str) -> str:
+    agirliklar, _ = onemlerden_agirliklar(SENARYOLAR[senaryo], json.loads(onemler_json))
+    puan = uygunluk(SENARYOLAR[senaryo], web_katmanlari(), agirliklar)
+    return "data:image/png;base64," + base64.b64encode(png_bayt(puan)).decode()
+
+
+def _agirliklar(ozel_json: str) -> dict:
+    """{senaryo: {kriter: önem}} JSON'u → {senaryo: {kriter: ağırlık}}."""
+    return {ad: onemlerden_agirliklar(SENARYOLAR[ad], o)[0] for ad, o in json.loads(ozel_json).items()}
 
 
 @st.cache_data(show_spinner=False)
-def alan(wkt: str):
-    return alan_sorgula(wkt)
+def nokta(enlem: float, boylam: float, ozel_json: str = "{}"):
+    return nokta_sorgula(enlem, boylam, _agirliklar(ozel_json))
+
+
+@st.cache_data(show_spinner=False)
+def alan(wkt: str, ozel_json: str = "{}"):
+    return alan_sorgula(wkt, agirliklar=_agirliklar(ozel_json))
+
+
+def varsayilana_don(senaryo: str):
+    st.session_state["onemler"].pop(senaryo, None)
+    for k in SENARYOLAR[senaryo].kriterler:   # silmek yetmiyor, form içindeki kaydırıcı eski değerini gösteriyor
+        st.session_state[f"onem_{senaryo}_{k.ad}"] = k.onem
 
 
 # --------------------------------------------------------------------------------------
@@ -80,6 +106,37 @@ senaryo = st.sidebar.radio("Haritada gösterilen senaryo", list(bilgi), format_f
 mod = st.sidebar.radio("Seçim modu", ["Nokta", "Parsel"], horizontal=True,
                        help="Nokta: haritaya tıkla. Parsel: sol üstteki ⬟ / ▭ araçlarıyla alan çiz.")
 saydamlik = st.sidebar.slider("Katman saydamlığı", 0.0, 1.0, 0.75, 0.05)
+
+# --- Ağırlıklar: "Faya daha az önem versem ne olurdu?" ---
+ONEMLER = st.session_state.setdefault("onemler", {})   # {senaryo: {kriter: önem 1–9}}, sadece değiştirilenler
+sen = SENARYOLAR[senaryo]
+varsayilan = {k.ad: k.onem for k in sen.kriterler}
+with st.sidebar.expander(f"⚖️ Ağırlıkları değiştir ({sen.baslik})", expanded=senaryo in ONEMLER):
+    with st.form(f"agirlik_{senaryo}", border=False):
+        st.caption("Her kriterin önemini 1–9 arası ayarla. Ağırlıklar AHP ile yeniden hesaplanır, "
+                   "harita ve rapor güncellenir.")
+        for k in sen.kriterler:   # senaryo değişince Streamlit görünmeyen kaydırıcıların durumunu siler, geri yükle
+            st.session_state.setdefault(f"onem_{senaryo}_{k.ad}", ONEMLER.get(senaryo, {}).get(k.ad, k.onem))
+        secim = {k.ad: st.slider(k.etiket, 1, 9, key=f"onem_{senaryo}_{k.ad}") for k in sen.kriterler}
+        if st.form_submit_button("Uygula", type="primary", use_container_width=True):
+            if secim == varsayilan:
+                ONEMLER.pop(senaryo, None)
+            else:
+                ONEMLER[senaryo] = secim
+    st.button("Varsayılana dön", on_click=varsayilana_don, args=(senaryo,),
+              disabled=senaryo not in ONEMLER, use_container_width=True)
+    aktif_w, aktif_cr = onemlerden_agirliklar(sen, ONEMLER.get(senaryo, {}))
+    st.dataframe(pd.DataFrame({
+        "Kriter": [k.etiket for k in sen.kriterler],
+        "Ağırlık %": [round(aktif_w[k.ad] * 100, 1) for k in sen.kriterler],
+        "Varsayılan %": [round(sen.agirliklar[k.ad] * 100, 1) for k in sen.kriterler],
+    }), hide_index=True, use_container_width=True)
+    if aktif_cr < 0.1:
+        st.caption(f"Tutarlılık oranı CR = {aktif_cr:.3f} (< 0,10, kabul edilebilir)")
+    else:
+        st.warning(f"CR = {aktif_cr:.3f} ≥ 0,10: Önem puanları arasındaki farklar çok büyük, "
+                   "karşılaştırmalar tutarsızlaşıyor.")
+OZEL_JSON = json.dumps(ONEMLER, sort_keys=True)
 
 st.sidebar.markdown("**Renkler**")
 st.sidebar.markdown(
@@ -133,8 +190,12 @@ with sol:
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         attr="Esri World Imagery", name="Uydu görüntüsü", show=False,
     ).add_to(m)
+    if senaryo in ONEMLER:
+        katman = ozel_png_data_url(senaryo, json.dumps(ONEMLER[senaryo], sort_keys=True))
+    else:
+        katman = png_data_url(bilgi[senaryo]["dosya"])   # varsayılan ağırlıklar: hazır PNG
     folium.raster_layers.ImageOverlay(
-        image=png_data_url(bilgi[senaryo]["dosya"]), bounds=bilgi[senaryo]["sinirlar"],
+        image=katman, bounds=bilgi[senaryo]["sinirlar"],
         opacity=saydamlik, name=f"Uygunluk: {bilgi[senaryo]['baslik']}",
     ).add_to(m)
     folium.GeoJson(
@@ -191,7 +252,7 @@ with sag:
 
     try:
         with st.spinner("Hesaplanıyor..."):
-            sonuc = nokta(*secili[1]) if secili[0] == "nokta" else alan(secili[1])
+            sonuc = nokta(*secili[1], OZEL_JSON) if secili[0] == "nokta" else alan(secili[1], OZEL_JSON)
     except KapsamDisi as e:
         st.warning(f"{e} Lütfen il sınırları içinde, karada bir yer seç.")
         st.stop()
@@ -202,6 +263,9 @@ with sag:
     else:
         st.subheader(f"⬟ Parsel · {sonuc.ilce or '—'}")
         st.caption(f"Alan: {sonuc.alan_m2 / 1e4:,.1f} ha")
+
+    if ONEMLER:
+        st.info("⚖️ Özel ağırlıklar kullanılıyor: " + ", ".join(SENARYOLAR[a].baslik for a in ONEMLER))
 
     kolonlar = st.columns(3)
     for kol, s in zip(kolonlar, sonuc.senaryolar.values()):

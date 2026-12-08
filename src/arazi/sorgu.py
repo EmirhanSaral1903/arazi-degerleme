@@ -159,10 +159,11 @@ class Sonuc:
     senaryolar: dict
 
 
-def _senaryo_degerlendir(senaryo: Senaryo, L: dict, alan: bool) -> SenaryoSonucu:
+def _senaryo_degerlendir(senaryo: Senaryo, L: dict, alan: bool, agirliklar: dict | None = None) -> SenaryoSonucu:
+    agirliklar = agirliklar or senaryo.agirliklar
     gecerli = ~np.isnan(L["egim"])
     kisitli = senaryo.kisit(L) & gecerli
-    u = uygunluk(senaryo, L)
+    u = uygunluk(senaryo, L, agirliklar)
     norm = kriter_puanlari(senaryo, L)
 
     # Alan sorgusunda kriterleri alanın kısıtsız kısmı üzerinden özetle
@@ -172,7 +173,7 @@ def _senaryo_degerlendir(senaryo: Senaryo, L: dict, alan: bool) -> SenaryoSonucu
     kriterler = []
     for k in senaryo.kriterler:
         p = float(np.nanmean(np.where(ozet_maske, norm[k.ad], np.nan)))
-        w = senaryo.agirliklar[k.ad]
+        w = agirliklar[k.ad]
         kriterler.append(KriterSonucu(k.ad, k.etiket, ham_aciklama(k.ad, L_ozet), p, w, w * p * 100, w * (1 - p) * 100))
 
     if alan:
@@ -197,17 +198,20 @@ class KapsamDisi(ValueError):
     """Sorgulanan yer Kocaeli kara alanının dışında."""
 
 
-def nokta_sorgula(enlem: float, boylam: float) -> Sonuc:
+def nokta_sorgula(enlem: float, boylam: float, agirliklar: dict | None = None) -> Sonuc:
+    """agirliklar: isteğe bağlı {senaryo: {kriter: ağırlık}}. Verilmeyen senaryo AHP varsayılanını kullanır."""
+    agirliklar = agirliklar or {}
     x, y = _WGS84_TM30.transform(boylam, enlem)
     L = _nokta_oku(x, y)
     if np.isnan(L["egim"][0]):
         raise KapsamDisi(f"({enlem:.5f}, {boylam:.5f}) Kocaeli kara alanının dışında.")
     return Sonuc("nokta", _ilce_bul(Point(x, y)), None,
-                 {ad: _senaryo_degerlendir(s, L, alan=False) for ad, s in SENARYOLAR.items()})
+                 {ad: _senaryo_degerlendir(s, L, False, agirliklar.get(ad)) for ad, s in SENARYOLAR.items()})
 
 
-def alan_sorgula(geometri, crs: str = "EPSG:4326") -> Sonuc:
-    """Poligon (shapely geometri veya WKT) için alan ortalaması ve sınıf dağılımı."""
+def alan_sorgula(geometri, crs: str = "EPSG:4326", agirliklar: dict | None = None) -> Sonuc:
+    """Poligon (shapely geometri veya WKT) için alan ortalaması ve sınıf dağılımı. agirliklar: bkz. nokta_sorgula."""
+    agirliklar = agirliklar or {}
     if isinstance(geometri, str):
         geometri = shapely_wkt.loads(geometri)
     if crs != CRS_METRIC:
@@ -217,7 +221,7 @@ def alan_sorgula(geometri, crs: str = "EPSG:4326") -> Sonuc:
     if not np.any(~np.isnan(L["egim"])):
         raise KapsamDisi("Alan Kocaeli kara alanının dışında.")
     return Sonuc("alan", _ilce_bul(geometri), geometri.area,
-                 {ad: _senaryo_degerlendir(s, L, alan=True) for ad, s in SENARYOLAR.items()})
+                 {ad: _senaryo_degerlendir(s, L, True, agirliklar.get(ad)) for ad, s in SENARYOLAR.items()})
 
 
 def rapor(sonuc: Sonuc) -> str:

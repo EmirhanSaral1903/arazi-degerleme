@@ -1,5 +1,7 @@
 # Arazi Değerleme – Kocaeli Arazi Uygunluk Analizi
 
+[![testler](https://github.com/EmirhanSaral1903/arazi-degerleme/actions/workflows/test.yml/badge.svg)](https://github.com/EmirhanSaral1903/arazi-degerleme/actions/workflows/test.yml)
+
 Kocaeli ili için açık veriyle **arazi uygunluk / gelişme potansiyeli** analizi yapan bir CBS öğrenme projesi.
 Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok kriterli karar analiziyle
 (MCDA, ağırlıklı çakıştırma + AHP) 0–100 arası bir skorla değerlendirir.
