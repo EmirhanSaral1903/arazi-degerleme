@@ -91,6 +91,7 @@ Parsel sorgusu için `--wkt "POLYGON ((...))"` kullan. Ayrıntılar: [docs/06_so
 Haritaya tıkla ya da bir parsel çiz. Konut, tarım ve GES puanları nedenleriyle birlikte gelir.
 Kenar çubuğundaki **⚖️ Ağırlıkları değiştir** ile kriterlerin önemini kendin belirleyebilirsin.
 Ağırlıklar AHP ile yeniden hesaplanır, harita ve rapor anında güncellenir.
+Her öğenin ne yaptığı ve sayıların nasıl okunacağı: **[Uygulama kılavuzu](#uygulama-kılavuzu)**.
 
 **Canlı:** <https://arazi-degerleme.streamlit.app/>. Uzun süre kullanılmazsa uyku moduna geçer, ilk açılış ~30 sn sürebilir.
 
@@ -103,6 +104,153 @@ uv run --extra web streamlit run web/app.py
 
 Küçültülmüş veri paketi repoda olduğu için notebook çalıştırmaya gerek yoktur.
 Mimari, yayına alma adımları ve yuvarlamanın etkisi: [docs/07_web.md](docs/07_web.md).
+
+## Uygulama kılavuzu
+
+Bu bölüm [web arayüzündeki](https://arazi-degerleme.streamlit.app/) her öğenin ne yaptığını ve ekrandaki sayıların ne anlama geldiğini anlatır.
+
+### Temel fikir: Puan neyi ölçüyor?
+
+Her yer, üç farklı kullanım için ayrı ayrı **0–100 arası bir uygunluk puanı** alır:
+
+| Senaryo | Sorduğu soru |
+|---|---|
+| **Konut** | Burası yerleşime açılırsa güvenli olur mu, hizmetlere erişim iyi mi? |
+| **Tarım** | Burası tarım için verimli kullanılabilir mi (düz, zaten tarım/mera, pazara ulaşılabilir)? |
+| **Güneş enerjisi (GES)** | Burası güneş paneli tarlası için uygun mu (güneye bakan, az eğimli, şebekeye yakın açık alan)? |
+
+Puan şöyle hesaplanır:
+
+1. Her kriterin ham değeri (ör. "eğim %12", "faya 3,4 km") **0 ile 1 arasında bir puana** çevrilir. 1 o kriter açısından ideal, 0 en kötü demektir.
+2. Her kriterin bir **ağırlığı** vardır (ör. konutta eğim %32,9). Ağırlıklar AHP yöntemiyle belirlenir ve toplamları %100'dür.
+3. **Puan = Σ (ağırlık × kriter puanı) × 100.** Yani puan, kriterlerin ağırlıklı ortalamasıdır.
+4. Yer bir **kısıta** takılıyorsa (su, korunan alan, kıyı şeridi, senaryoya göre orman veya yapılaşmış alan),
+   diğer kriterler ne kadar iyi olursa olsun puan **0** olur ve "Kısıtlı" yazar.
+
+> **Puan bir fiyat değildir.** "Bu arazi kaç TL eder?" sorusuna değil, "bu arazi bu kullanım için seçilen kriterlere göre ne kadar elverişli?"
+> sorusuna cevap verir. İmar durumu, mülkiyet ve zemin etüdü hesaba katılmaz.
+
+### Harita
+
+| Öğe | Ne yapar, nasıl okunur |
+|---|---|
+| **Renkli katman** | Kenar çubuğunda seçili senaryonun puan haritası. Kırmızı → sarı → yeşil, düşükten yükseğe. |
+| **Gri alanlar** | Kısıtlı (puanı 0). Konutta çoğunlukla orman, tarım ve GES'te orman ve mevcut yapılaşma. |
+| **Saydam alanlar** | Analiz dışı: deniz ve il sınırı dışı. |
+| **Piksel boyutu** | Harita görüntüde ~60–80 m'lik karelerle gösterilir (hızlı yüklensin diye). **Sorgu ise her zaman 30 m'lik asıl veriyi okur.** Karelerin kenarında haritadaki renk ile rapordaki puan arasında küçük farklar olabilir. |
+| **İlçe sınırları** | Siyah çizgiler. Fareyle üzerine gelince ilçe adı görünür. |
+| **Katman menüsü** (sağ üst) | Altlık seçimi: *OpenStreetMap* (varsayılan), *Sade gri harita* (renkleri daha iyi gösterir), *Uydu görüntüsü* (arazide gerçekte ne olduğunu görmek için). Uygunluk katmanı, ilçe sınırları ve seçim işareti buradan açılıp kapatılabilir. |
+| **Yakınlaştırma** | Fare tekerleği veya +/− düğmeleri. Tıklama ve ağırlık değişikliğinden sonra görünüm korunur. |
+
+### Kenar çubuğu
+
+| Öğe | Ne yapar |
+|---|---|
+| **Haritada gösterilen senaryo** | Haritadaki renkli katmanı değiştirir. Rapor her zaman üç senaryoyu birden gösterir. Burada seçilen senaryonun ayrıntısı açık gelir. |
+| **Seçim modu: Nokta** | Haritaya tıklanan noktanın raporu çıkar. Tek bir 30 m × 30 m pikseli değerlendirir. |
+| **Seçim modu: Parsel** | Haritanın sol üstünde çizim araçları belirir: ⬟ çokgen (köşelere tek tek tıkla, ilk noktaya tıklayarak veya *Finish* ile bitir) ve ▭ dikdörtgen (sürükle). Çizilen alanın ortalama raporu çıkar. Parsel ölçeğindeki kararlar için nokta sorgusundan daha güvenilirdir. |
+| **Katman saydamlığı** | Renkli katmanın opaklığı. Düşürünce altlıktaki yolları ve yerleşimleri görmek kolaylaşır. |
+| **⚖️ Ağırlıkları değiştir** | Aşağıda, "Ağırlıkları değiştirmek" başlığında ayrıca anlatılıyor. |
+| **Renkler** | Puan sınıfları: Çok uygun (80–100), Uygun (60–80), Orta (40–60), Düşük (20–40), Uygun değil (0–20), Kısıtlı. |
+| **Koordinatla sorgula** | Enlem ve boylamı (WGS84, ondalık derece, ör. 40.8448 / 29.4080) yazıp *Sorgula*'ya bas. Google Haritalar'da bir yere sağ tıklayınca çıkan koordinat doğrudan kullanılabilir. |
+
+### Rapor (sağ panel)
+
+**Başlık:** Noktanın ilçesi ve koordinatı. Parselde ilçe ve alan (hektar; 1 ha = 10.000 m²).
+
+**Üç puan kartı:** Her senaryonun puanı ve sınıfı. Parselde puan, alandaki tüm piksellerin ortalamasıdır.
+Kısıtlı pikseller ortalamaya 0 olarak girer. Alanın yarısından fazlası kısıtlıysa sınıf "Kısıtlı" yazar.
+
+**Öneri:** Kısıtlı olmayan senaryolar arasında puanı en yüksek olan. "Burası en çok neye elverişli?" sorusunun cevabıdır,
+"buraya mutlaka bu yapılmalı" anlamına gelmez. Üç senaryo da kısıtlıysa kırmızı uyarı çıkar.
+
+**Senaryo ayrıntısı** (açılır bölümler):
+
+| Öğe | Anlamı |
+|---|---|
+| **Kısıt** (sarı kutu) | Puanın neden 0 olduğu: su yüzeyi, korunan alan, kıyı şeridi (50 m), orman alanı veya mevcut yapılaşmış alan. Parselde kısıtlı alanın yüzdesi. |
+| ✅ **Güçlü yönler** | Kriter puanı 0,7 ve üstü olan, puana en çok katkı yapan en fazla 3 kriter ve ham değerleri. |
+| ⚠️ **Zayıf yönler** | Kriter puanı 0,5 ve altı olan, en çok puan kaybettiren en fazla 3 kriter. Parantezdeki *(−22 puan)*, bu kriter ideal olsaydı puanın ne kadar artacağını gösterir. |
+| **Katkı / kayıp grafiği** | Her kriter için yeşil çubuk puana **katkıyı**, turuncu çubuk **kaybı** gösterir. Bir kriterin iki çubuğunun toplamı o kriterin ağırlığına eşittir. Yeşil çubukların toplamı puanı verir. |
+| **Tablo** | *ham değer*: ölçülen değer. *normalize*: 0–1 kriter puanı. *ağırlık %*. *katkı* = ağırlık × normalize × 100. *kayıp* = ağırlık × (1 − normalize) × 100. |
+| **Alan dağılımı** (parsel) | Parselin yüzde kaçının hangi sınıfta olduğu, ör. "Kısıtlı %21, Uygun %45, Çok uygun %30". Ortalama tek başına yanıltıcı olabilir: Yarısı çok iyi, yarısı kısıtlı bir parsel ile her yeri orta olan bir parsel benzer ortalama alabilir. |
+| **Düz metin rapor** | Aynı raporun kopyalanabilir metin hali. Komut satırındaki `python -m arazi.sorgu` çıktısının aynısıdır. |
+
+**Örnek okuma:** Gölcük kıyısı konut için **77** alıyor. Düz (eğim %2), ana yola 30 m, dereden uzak. Ama diri faya 1,1 km.
+Fay kriterinin ağırlığı %22,7 ve puanı ~0 olduğu için tek başına **~22 puan** kaybettiriyor. Diğer kriterler neredeyse tam puanlı.
+
+### Ağırlıkları değiştirmek (⚖️)
+
+Hangi kriterin ne kadar önemli olduğu bilimsel bir sabit değil, bir **değer yargısıdır**. Bu bölüm o yargıyı senin vermeni sağlar.
+
+1. Haritada gösterilen senaryonun her kriteri için **1–9 arası bir önem** seç (9 = en önemli). Sayıların kendisi değil, birbirine göre farkları önemlidir.
+2. **Uygula**'ya bas. Önem puanlarından AHP ile ağırlıklar hesaplanır (bkz. [Aşama 5](docs/05_uygunluk.md)).
+   Tablo yeni ağırlıkları varsayılanlarla yan yana gösterir.
+3. Harita ve rapor yeni ağırlıklarla yeniden hesaplanır (~1 sn). Raporun üstünde "Özel ağırlıklar kullanılıyor" uyarısı çıkar.
+4. **Varsayılana dön** her şeyi ilk haline getirir. Ayarlar her senaryo için ayrı saklanır, senaryo değiştirince kaybolmaz.
+
+**CR (tutarlılık oranı):** AHP'nin kendi kalite kontrolü. 0,10'un altındaysa önem karşılaştırmaları tutarlı kabul edilir.
+Üstüne çıkarsa uyarı görünür. Bu, kriterler arasındaki farkların çok uç olduğu anlamına gelir. Sonuç yine hesaplanır ama temkinli yorumlanmalıdır.
+
+**Denemeye değer:** Konutta *Faya uzaklık* önemini 8'den 1'e indir. Gölcük kıyısı 77'den 98'e çıkar, körfez kıyısı yeşile döner.
+Model "en uygun yer" hakkında kesin bir cevap vermez. Cevap, risk konusunda ne kadar temkinli olduğuna bağlıdır.
+
+### Kriterler ne demek?
+
+Her kriter için tam puan (1) ve sıfır puan (0) eşikleri. Arada puan doğrusal değişir. Parantez içindeki yüzde, varsayılan ağırlıktır.
+
+**Konut**
+
+| Kriter | Tam puan (1) | Sıfır puan (0) | Neden |
+|---|---|---|---|
+| Eğim (%32,9) | ≤ %5 | ≥ %25 | Dik yamaçta yapı maliyetlidir ve heyelan riski taşır. |
+| Faya uzaklık (%22,7) | ≥ 15 km | ≤ 1 km | Deprem sarsıntısı ve yüzey kırığı riski faya yaklaştıkça artar (1999 İzmit depremi). |
+| Taşkın güvenliği (%15,2) | dereden ≥ 10 m yüksekte **veya** dereye ≥ 1 km | dereden ≤ 2 m yüksekte **ve** dereye ≤ 200 m | Dere yatağına yakın ve alçak yerler taşkına açıktır. İki ölçüden iyi olanı geçerlidir. |
+| Yola erişim (%9,9) | ≤ 100 m | ≥ 2 km | Ulaşım ve altyapı (su, kanalizasyon) yol boyunca gelir. |
+| Hastaneye süre (%6,2) | ≤ 5 dk | ≥ 30 dk | Kuş uçuşu değil, **yol ağı üzerinden** sürüş süresi (trafik hariç). |
+| Okul ve markete yakınlık (%6,2) | ≤ 500 m | okul ≥ 5 km, market ≥ 7 km | Günlük hizmetler. İkisinin ortalaması alınır. |
+| Merkeze yakınlık (%4,0) | ≤ 2 km | ≥ 15 km | İl/ilçe merkezindeki iş ve hizmetler. |
+| Arazi örtüsü (%2,8) | yapılaşmış alan | — | Çayır 0,8, çalılık 0,7, çıplak 0,6, tarım 0,4. Tarım arazisini konuta açmak daha az istenir. |
+
+**Tarım**
+
+| Kriter | Tam puan (1) | Sıfır puan (0) | Neden |
+|---|---|---|---|
+| Arazi örtüsü (%42,6) | tarım arazisi | — | Çayır/mera 0,7, çalılık 0,4, çıplak 0,2. Mevcut tarım alanı en iyi göstergedir. |
+| Eğim (%29,9) | ≤ %8 | ≥ %25 | Makineli tarım ve erozyon. |
+| Yola erişim (%10,8) | ≤ 500 m | ≥ 5 km | Ürünü taşımak. |
+| Taşkın güvenliği (%6,7) | konuttaki gibi | | |
+| Pazara (merkeze) yakınlık (%6,7) | ≤ 5 km | ≥ 30 km | |
+| Faya uzaklık (%3,2) | ≥ 5 km | ≤ 500 m | Tarımda düşük önem: Yapı olmadığı için can kaybı riski düşük. |
+
+**Güneş enerjisi (GES)**
+
+| Kriter | Tam puan (1) | Sıfır puan (0) | Neden |
+|---|---|---|---|
+| Eğim (%38,3) | ≤ %10 | ≥ %25 | Panel yerleşimi ve kurulum maliyeti. |
+| Güneye bakış (%25,1) | güney veya düz | kuzey | Kuzey yarımkürede güneye bakan yamaç en çok ışığı alır. Doğu ve batı 0,5. |
+| Şebekeye (artere) yakınlık (%16,1) | ≤ 1 km | ≥ 10 km | Elektrik hatları çoğunlukla ana yollar boyunca gider. Gerçek iletim hattı verisi yerine yaklaşık bir gösterge. |
+| Arazi örtüsü (%10,3) | çıplak, çayır | — | Çalılık 0,9, tarım 0,3. Verimli tarım arazisine panel kurmak istenmez. |
+| Taşkın güvenliği (%6,7) | konuttaki gibi | | |
+| Faya uzaklık (%3,4) | ≥ 5 km | ≤ 500 m | |
+
+**Kısıtlar** (puanı doğrudan 0 yapar)
+
+| | Konut | Tarım | GES |
+|---|:-:|:-:|:-:|
+| Su yüzeyi, korunan alan, kıyı şeridi (50 m) | ✔ | ✔ | ✔ |
+| Orman | ✔ | ✔ | ✔ |
+| Mevcut yapılaşmış alan | | ✔ | ✔ |
+
+Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel dönüşüm, boşluk doldurma).
+
+### Bilinen sınırlar
+
+- **Veri 30 m çözünürlüklüdür.** Tek bir bina parselini değil, çevresinin genel karakterini yansıtır.
+- **OSM gönüllü verisidir.** Okul, market gibi tesisler eksikse o yer "uzak" görünebilir.
+- **Eğim bir yüzey modelinden (DSM) geliyor.** Kentte ve ormanda bina ve ağaç yükseklikleri eğimi olduğundan fazla gösterebilir.
+- **Modelde olmayanlar:** imar planı, mülkiyet, zemin etüdü, AFAD deprem tehlike haritası ve gerçek elektrik hatları.
+- **Ücretsiz sunucu uyur:** Bir süre kullanılmayınca kapanır. İlk açılış ~30 sn sürer, ağırlık değişikliğinden sonraki ilk harita birkaç saniye alabilir.
 
 ## Testler
 
