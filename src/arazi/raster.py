@@ -15,15 +15,19 @@ from arazi.config import PROCESSED_DIR
 REFERANS = PROCESSED_DIR / "dem.tif"
 
 
-def kaydet(dosya: Path, dizi: np.ndarray, transform, crs, nodata=np.nan) -> None:
-    """Tek bantlı float32 GeoTIFF olarak kaydet (sıkıştırılmış, NaN = nodata)."""
+def kaydet(dosya: Path, dizi: np.ndarray, transform, crs, nodata=np.nan, dtype="float32") -> None:
+    """Tek bantlı, sıkıştırılmış GeoTIFF olarak kaydet.
+
+    Sürekli veri: dtype="float32", nodata=NaN (varsayılan).
+    Kategorik veri (sınıf kodları): ör. dtype="uint8", nodata=0.
+    """
     profil = {
         "driver": "GTiff", "height": dizi.shape[0], "width": dizi.shape[1], "count": 1,
-        "dtype": "float32", "crs": crs, "transform": transform, "nodata": nodata,
-        "compress": "deflate", "predictor": 3, "tiled": True,
+        "dtype": dtype, "crs": crs, "transform": transform, "nodata": nodata,
+        "compress": "deflate", "predictor": 3 if dtype.startswith("float") else 2, "tiled": True,
     }
     with rasterio.open(dosya, "w", **profil) as dst:
-        dst.write(dizi.astype("float32"), 1)
+        dst.write(dizi.astype(dtype), 1)
 
 
 def oku(dosya: Path) -> tuple[np.ndarray, dict]:

@@ -21,7 +21,7 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 | 1 | Vektör veri (OSM) | Nokta/çizgi/poligon, clip, spatial join, choropleth, buffer | ✅ |
 | 2 | Raster veri (DEM) | Mozaik, resampling, referans grid, eğim/bakı, zonal istatistik | ✅ |
 | 3 | Mesafe analizi | Öklid mesafe dönüşümü, graf, Dijkstra, KD-tree | ✅ |
-| 4 | Risk ve kısıtlar | Veri birleştirme, resample, maske | ⬜ |
+| 4 | Risk ve kısıtlar | COG, kategorik resampling, HAND, kısıt maskesi, maruziyet | ✅ |
 | 5 | Uygunluk analizi | Normalizasyon, AHP, ağırlıklı çakıştırma | ⬜ |
 | 6 | Nokta sorgulama | Koordinattan skor ve açıklama | ⬜ |
 | 7 | Web arayüzü (isteğe bağlı) | Streamlit + folium | ⬜ |
@@ -41,6 +41,10 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 ![Kocaeli hastane erişimi](outputs/maps/03_kocaeli_hastane_sure.png)
 
 *Aşama 3: Sağlık tesisine kuş uçuşu mesafe ile yol ağı üzerinden hastaneye sürüş süresi karşılaştırması.*
+
+![Kocaeli risk haritası](outputs/maps/04_kocaeli_risk.png)
+
+*Aşama 4: Faya 2 km içindeki alan ilin %4,5'i, ama yapılaşmış alanın %15'i burada. Taşkın potansiyelli alan için oranlar %6 ve %20.*
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
@@ -70,9 +74,14 @@ outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
 |---|---|---|
 | Yollar, POI, su yolları, idari sınırlar | OpenStreetMap | ODbL |
 | Sayısal yükseklik modeli | Copernicus GLO-30 DEM | Copernicus lisansı |
-| Arazi örtüsü | ESA WorldCover / CORINE | CC BY 4.0 |
-| Deprem tehlikesi | AFAD | — |
-| Diri faylar | MTA | — |
+| Arazi örtüsü | ESA WorldCover 2021 | CC BY 4.0 |
+| Diri faylar | GEM Global Active Faults | CC BY-SA 4.0 |
+
+## Yorum kararları
+
+- Marmara Denizi Özel Çevre Koruma Bölgesi kesin kısıt sayılmadı: Yapılaşmayı yasaklamıyor, planlama rejimini değiştiriyor.
+- Orman (WorldCover ağaç örtüsü) kesin kısıt değil, senaryoya göre karar veriliyor.
+- Deprem tehlikesi faya mesafe ile temsil edildi. AFAD TDTH makineyle indirilebilir formatta yayınlanmıyor.
 
 ## Kısıtlar
 
