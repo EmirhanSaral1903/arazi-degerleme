@@ -19,7 +19,7 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 |---|---|---|---|
 | 0 | Hazırlık | Koordinat referans sistemleri, kara/deniz ayrımı | ✅ |
 | 1 | Vektör veri (OSM) | Nokta/çizgi/poligon, clip, spatial join, choropleth, buffer | ✅ |
-| 2 | Raster veri (DEM) | Piksel, çözünürlük, clip, eğim/bakı | ⬜ |
+| 2 | Raster veri (DEM) | Mozaik, resampling, referans grid, eğim/bakı, zonal istatistik | ✅ |
 | 3 | Mesafe analizi | Proximity raster, ağ analizi | ⬜ |
 | 4 | Risk ve kısıtlar | Veri birleştirme, resample, maske | ⬜ |
 | 5 | Uygunluk analizi | Normalizasyon, AHP, ağırlıklı çakıştırma | ⬜ |
@@ -33,6 +33,10 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 ![Kocaeli altyapı haritası](outputs/maps/01_kocaeli_altyapi.png)
 
 *Aşama 1: OSM'den ana yollar, akarsular, eğitim/sağlık/market tesisleri ve ilçe merkezleri.*
+
+![Kocaeli yükseklik ve eğim](outputs/maps/02_kocaeli_yukseklik_egim.png)
+
+*Aşama 2: Copernicus DEM'den yükseklik ve eğim. Arazinin sadece %29'u %10'dan az eğimli.*
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
@@ -71,4 +75,4 @@ outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
 - İmar planı verisi yok. Gerçek kararlar için belediyeden imar durumu alınmalıdır.
 - Kriter ağırlıkları özneldir. Farklı ağırlıklar farklı sonuçlar verir.
 - OSM gönüllü verisidir. Hizmet tesisleri (ör. okullar) eksik olabilir. Sonuçlar "OSM'de kayıtlı hizmete yakınlık" olarak okunmalı.
-- DEM çözünürlüğü 30 m. Parsel ölçeğinde ayrıntı sınırlıdır.
+- DEM çözünürlüğü 30 m ve bir yüzey modeli (DSM): kent ve ormanlarda eğim gerçek zeminden yüksek çıkabilir. Parsel ölçeğinde ayrıntı sınırlıdır.
