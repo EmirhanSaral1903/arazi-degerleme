@@ -9,7 +9,9 @@ Akış:
     3. Puan = Σ ağırlık × normalize değer (**ağırlıklı doğrusal kombinasyon, WLC**), 0–100.
     4. Kısıta giren pikseller 0 alır.
 """
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -198,11 +200,21 @@ for _s in SENARYOLAR.values():
     agirliklari_hesapla(_s)
 
 
-def onemlerden_agirliklar(senaryo: Senaryo, onemler: dict) -> tuple[dict, float]:
+# Veriden öğrenilen ağırlıklar (scripts/dogrulama.py üretir): {senaryo: {kriter: ağırlık}}
+VERI_AGIRLIK_DOSYASI = Path(__file__).with_name("veri_agirliklari.json")
+VERI_AGIRLIKLARI = (json.loads(VERI_AGIRLIK_DOSYASI.read_text(encoding="utf-8"))
+                    if VERI_AGIRLIK_DOSYASI.exists() else {})
+VERI_ANAHTARI = "_veri"   # onemler sözlüğünde bu anahtar varsa AHP yerine öğrenilen ağırlıklar kullanılır
+
+
+def onemlerden_agirliklar(senaryo: Senaryo, onemler: dict) -> tuple[dict, float | None]:
     """Kullanıcının verdiği önem puanlarıyla (1–9) AHP ağırlıkları ve CR. Verilmeyen kriter varsayılan önemini korur.
 
+    onemler = {"_veri": 1} ise veriden öğrenilen ağırlıklar döner (CR yok: AHP kullanılmadı).
     Senaryonun kendisini değiştirmez (web arayüzündeki "ne olurdu?" denemeleri için).
     """
+    if onemler.get(VERI_ANAHTARI):
+        return dict(VERI_AGIRLIKLARI[senaryo.ad]), None
     w, cr = ahp(ikili_matris([onemler.get(k.ad, k.onem) for k in senaryo.kriterler]))
     return {k.ad: float(wi) for k, wi in zip(senaryo.kriterler, w)}, float(cr)
 
@@ -254,7 +266,10 @@ KARARLILIK_DENEME = 500
 
 def agirlik_ornekleri(w0, n: int = KARARLILIK_DENEME, yogunluk: float = KARARLILIK_YOGUNLUK, tohum: int = 42):
     """(n, kriter) rastgele ağırlık seti. Her satırın toplamı 1, ortalaması w0."""
-    return np.random.default_rng(tohum).dirichlet(np.asarray(w0, dtype=float) * yogunluk, size=n)
+    # Dirichlet parametresi > 0 olmalı. Veriden öğrenilen ağırlıklarda 0 olan kriter olabiliyor: Çok küçük bir değer
+    # verince o kriterin rastgele ağırlığı da ~0 kalır (pratikte modelden çıkmış olur).
+    alfa = np.maximum(np.asarray(w0, dtype=float) * yogunluk, 1e-3)
+    return np.random.default_rng(tohum).dirichlet(alfa, size=n)
 
 
 def puan_ornekleri(x, w0, carpan: float = 1.0, **kw) -> np.ndarray:

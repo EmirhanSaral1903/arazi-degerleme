@@ -66,3 +66,47 @@ def test_hazir_dogrulama_sonucu():
         assert sum(c["alan_payi"] for c in s["siniflar"]) == pytest.approx(1, abs=1e-6)
     assert r["konut"]["auc"] > 0.7
     assert r["konut"]["kriter_auc"]["fay"] < 0.5       # bulgunun kendisi: yapılaşma fay hattı boyunca
+
+
+# --- Veriden ağırlık öğrenme ------------------------------------------------------------
+def _yapay_veri(n=40_000, tohum=0):
+    """Olay olasılığı 1. kriterle artan, 2. kriterle azalan, 3. kriterden bağımsız."""
+    rng = np.random.default_rng(tohum)
+    X = rng.random((n, 3))
+    z = -2 + 4 * X[:, 0] - 2 * X[:, 1]
+    return X, rng.random(n) < 1 / (1 + np.exp(-z))
+
+
+def test_lojistik_ogren_yonleri_bulur():
+    from arazi.dogrulama import lojistik_ogren
+    X, y = _yapay_veri()
+    _, serbest = lojistik_ogren(X, y, pozitif=False)
+    assert serbest[0] == pytest.approx(4, abs=0.3) and serbest[1] == pytest.approx(-2, abs=0.3)
+    assert abs(serbest[2]) < 0.3
+    _, pozitif = lojistik_ogren(X, y)
+    assert (pozitif >= 0).all() and pozitif[1] < 0.05 and pozitif[0] > 2   # ters kriter 0'a iner
+
+
+def test_mekansal_katlar_blok_blok():
+    from arazi.dogrulama import mekansal_katlar
+    satir, sutun = np.meshgrid(np.arange(100), np.arange(100), indexing="ij")
+    kat = mekansal_katlar(satir.ravel(), sutun.ravel(), blok=10, k=5).reshape(100, 100)
+    assert set(np.unique(kat)) <= set(range(5)) and len(np.unique(kat)) > 1
+    for i in range(0, 100, 10):                    # aynı karedeki pikseller aynı katta
+        for j in range(0, 100, 10):
+            assert len(np.unique(kat[i:i + 10, j:j + 10])) == 1
+
+
+def test_hazir_ogrenme_ve_toprak_deneyi():
+    r = json.loads(DOGRULAMA_JSON.read_text(encoding="utf-8"))
+    for ad in ("konut", "tarim"):
+        o = r[ad]["ogrenme"]
+        assert sum(o["agirlik_veri"].values()) == pytest.approx(1)
+        assert set(o["agirlik_veri"]) == {k.ad for k in SENARYOLAR[ad].kriterler}
+        assert len(o["cv"]["veri"]) == len(o["cv"]["uzman"]) == o["kat"]
+    o = r["konut"]["ogrenme"]
+    assert np.mean(o["cv"]["veri"]) > np.mean(o["cv"]["uzman"])
+    assert o["agirlik_veri"]["fay"] < 0.05           # veri fayı görmezden geliyor
+    t = r["tarim"]["toprak_deneyi"]
+    assert abs(t["surumler"]["mutlak"]["model_auc"] - t["model_auc_topraksiz"]) < 0.01   # etkisiz
+    assert t["surumler"]["goreli"]["model_auc"] < t["model_auc_topraksiz"]                # kötüleştiriyor

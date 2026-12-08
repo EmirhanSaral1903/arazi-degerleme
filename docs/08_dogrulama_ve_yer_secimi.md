@@ -88,7 +88,7 @@ da aynı nedenle (bugünkü arazi örtüsünden geliyor) kullanılmadı.
 
 **Tarım:** AUC 0,64. Tek başına anlamlı ayıran kriter eğim (0,65). Yol, pazar ve fay neredeyse yazı tura (~0,5).
 Çiftçinin yer seçimini model kriterleri dışındaki şeyler (toprak, su, miras, mülkiyet) belirliyor. Hedef bugünkü durum
-olduğu için bu bir tahmin değil, tutarlılık sınaması. Modelde toprak verisi olmaması en büyük eksik.
+olduğu için bu bir tahmin değil, tutarlılık sınaması. Toprak verisi Aşama 9'da denendi ve işe yaramadı ([docs/09](09_veri_agirliklari_ve_toprak.md)).
 
 **GES:** AUC 0,89, ama örnek çok küçük: OSM'de Kocaeli'de 27 güneş paneli poligonu var, çoğu fabrika çatısında.
 Arazi tipi olanlar yalnızca ~6 ha. Sonuç kesin değil, yön gösterir.

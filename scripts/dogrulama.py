@@ -9,8 +9,9 @@ Girdi (bir kez indirilir, repoya girmez, bkz. docs/08_dogrulama.md):
     OSM güneş santralleri (Overpass, önbellekli)
 
 Çıktı:
-    web/katmanlar/dogrulama.json   web arayüzündeki "Doğrulama" sekmesi
-    docs/img/dogrulama.png         README grafiği
+    web/katmanlar/dogrulama.json      web arayüzündeki "Doğrulama" sekmesi (öğrenilen ağırlıkların ayrıntısı dahil)
+    src/arazi/veri_agirliklari.json   veriden öğrenilen ağırlıklar (web arayüzünde "Veriden öğrenilen" seçeneği)
+    docs/img/dogrulama.png            README grafiği
 """
 import json
 from pathlib import Path
@@ -22,9 +23,10 @@ import rasterio
 from rasterio.features import rasterize
 from rasterio.warp import Resampling, reproject
 
-from arazi.config import RAW_DIR, ROOT
-from arazi.dogrulama import auc, kisitsiz_puan, ozet
-from arazi.mcda import KATMANLAR, SENARYOLAR, katman_yolu
+from arazi.config import DATA_DIR, RAW_DIR, ROOT
+from arazi.dogrulama import auc, kisitsiz_puan, lojistik_ogren, mekansal_katlar, ozet
+from arazi.mcda import (KATMANLAR, SENARYOLAR, VERI_AGIRLIK_DOSYASI, Kriter, Senaryo, agirliklari_hesapla, artan,
+                        azalan, katman_yolu, kriter_puanlari)
 from arazi.raster import oku
 
 GHSL = RAW_DIR / "ghsl"
@@ -35,6 +37,9 @@ GRAFIK = ROOT / "docs" / "img" / "dogrulama.png"
 BOS_ESIK = 500        # < %5 yapı: boş arazi
 YENI_ESIK = 2000      # 2020'de ≥ %20 yapı ve 20 yılda en az bu kadar artış: yeni yapılaşma
 DOGAL = ("egim", "fay", "taskin")   # 2000'de de aynı olan kriterler (yol, okul, market sonradan gelmiş olabilir)
+BLOK = 167            # mekânsal çapraz doğrulama karesi: 167 piksel × 30 m ≈ 5 km
+KAT = 5
+KARSIT_ORNEK = 250_000
 
 
 def ghsl_oku(yil: int, profil: dict) -> np.ndarray:
@@ -47,9 +52,47 @@ def ghsl_oku(yil: int, profil: dict) -> np.ndarray:
 
 
 def kriter_auclari(senaryo, L, gecerli, hedef, haric=()):
-    from arazi.mcda import kriter_puanlari
     norm = kriter_puanlari(senaryo, L)
     return {k.ad: auc(norm[k.ad][gecerli], hedef) for k in senaryo.kriterler if k.ad not in haric}
+
+
+def ogrenme(s, L, gecerli, hedef, haric=("arazi",)) -> dict:
+    """Ağırlıkları veriden öğren (pozitif lojistik regresyon) ve uzman ağırlıklarıyla mekânsal çapraz doğrulamada karşılaştır.
+
+    Arazi örtüsü öğrenilmez (hedefle aynı veriden geliyor): Ağırlığı uzman değerinde sabit kalır, öğrenilen ağırlıklar
+    geri kalan payı paylaşır.
+    """
+    norm = kriter_puanlari(s, L)
+    adlar = [k.ad for k in s.kriterler if k.ad not in haric]
+    satir, sutun = np.nonzero(gecerli)
+    rng = np.random.default_rng(0)
+    poz, neg = np.flatnonzero(hedef), np.flatnonzero(~hedef)
+    i = np.concatenate([poz, rng.choice(neg, min(len(neg), KARSIT_ORNEK), replace=False)])
+    X = np.column_stack([norm[a][gecerli][i] for a in adlar]).astype(float)
+    y = hedef[i]
+    kat = mekansal_katlar(satir[i], sutun[i], BLOK, KAT)
+    w_uzman = np.array([s.agirliklar[a] for a in adlar])
+    cv = {"uzman": [], "veri": []}
+    for f in range(KAT):
+        egitim, test = kat != f, kat == f
+        _, beta = lojistik_ogren(X[egitim], y[egitim])
+        cv["veri"].append(auc(X[test] @ beta, y[test]))
+        cv["uzman"].append(auc(X[test] @ w_uzman, y[test]))
+    _, beta = lojistik_ogren(X, y)
+    _, serbest = lojistik_ogren(X, y, pozitif=False)
+    sabit = sum(s.agirliklar[a] for a in haric)
+    w_veri = {a: float((1 - sabit) * b / beta.sum()) for a, b in zip(adlar, beta)}
+    w_veri |= {a: s.agirliklar[a] for a in haric}
+    print(f"   öğrenme: CV AUC uzman {np.mean(cv['uzman']):.3f}, veri {np.mean(cv['veri']):.3f}")
+    print("   ", {a: round(w * 100, 1) for a, w in w_veri.items()}, {a: round(b, 2) for a, b in zip(adlar, serbest)})
+    return {
+        "agirlik_veri": {k.ad: w_veri[k.ad] for k in s.kriterler},
+        "agirlik_uzman": dict(s.agirliklar),
+        "katsayi_serbest": {a: float(b) for a, b in zip(adlar, serbest)},
+        "sabit_tutulan": list(haric),
+        "cv": cv, "blok_km": BLOK * 30 / 1000, "kat": KAT,
+        "n_ornek": int(len(y)), "n_hedef": int(y.sum()),
+    }
 
 
 def konut(L, profil):
@@ -79,7 +122,51 @@ def konut(L, profil):
         "fay_5km": {"alan_payi": float((L["fay"][gecerli] < 5000).mean()),
                     "hedef_payi": float((L["fay"][gecerli][hedef] < 5000).mean())},
         "kriter_auc": kriter_auclari(s, L, gecerli, hedef, haric=("arazi",)),
+        "ogrenme": ogrenme(s, L, gecerli, hedef),
     }
+
+
+# Toprak deneyi: SoilGrids (scripts/toprak.py) tarım modeline kriter olarak eklenseydi?
+TOPRAK = {"ph": "pH", "kil": "kil (%)", "soc": "organik karbon (g/kg)", "tas": "taş (%)"}
+
+
+def toprak_puani(T, surum: str):
+    """İki sürüm. mutlak: ders kitabı eşikleri (pH 6–7,5, kil %15–35, organik karbon ≥ 20 g/kg, taş ≤ %15 ideal).
+    goreli: aynı yönler, eşikler Kocaeli'deki gerçek aralığa sıkıştırılmış (pH 6,5–7,0, kil %20–30 ideal ...)."""
+    if surum == "mutlak":
+        ph = np.minimum(artan(T["ph"], 5.0, 6.0), azalan(T["ph"], 7.5, 8.5))
+        kil = np.minimum(artan(T["kil"], 5, 15), azalan(T["kil"], 35, 55))
+        soc, tas = artan(T["soc"], 5, 20), azalan(T["tas"], 15, 50)
+    else:
+        ph = azalan(np.abs(T["ph"] - 6.75), 0.25, 1.0)
+        kil = np.minimum(artan(T["kil"], 10, 20), azalan(T["kil"], 30, 40))
+        soc, tas = artan(T["soc"], 15, 35), azalan(T["tas"], 5, 25)
+    return (ph + kil + soc + tas) / 4
+
+
+def toprak_deneyi(s, L, gecerli, hedef) -> dict:
+    T = {ad: oku(DATA_DIR / "processed" / f"toprak_{ad}.tif")[0] for ad in TOPRAK}
+    sonuc = {"bilesenler": {}, "surumler": {}}
+    for ad, etiket in TOPRAK.items():
+        v = T[ad][gecerli]
+        sonuc["bilesenler"][ad] = {"etiket": etiket, "tarim": float(np.median(v[hedef])),
+                                   "diger": float(np.median(v[~hedef])), "auc_ham": auc(v, hedef),
+                                   "p05": float(np.percentile(v, 5)), "p95": float(np.percentile(v, 95))}
+    # Toprak kriteri önem 6 ile eklenmiş tarım senaryosu (AHP ağırlıkları yeniden hesaplanır)
+    for surum in ("mutlak", "goreli"):
+        puan = toprak_puani(T, surum)
+        deneme = agirliklari_hesapla(Senaryo(
+            s.ad, s.baslik, [*s.kriterler, Kriter("toprak", "Toprak kalitesi", 6, lambda _L, p=puan: p, ())], s.kisit))
+        sonuc["surumler"][surum] = {
+            "toprak_auc": auc(puan[gecerli], hedef),
+            "model_auc": auc(kisitsiz_puan(deneme, L, haric=("arazi",))[gecerli], hedef),
+            "toprak_agirlik": deneme.agirliklar["toprak"],
+            "p05": float(np.percentile(puan[gecerli], 5)), "p95": float(np.percentile(puan[gecerli], 95)),
+        }
+    sonuc["model_auc_topraksiz"] = auc(kisitsiz_puan(s, L, haric=("arazi",))[gecerli], hedef)
+    print("   toprak deneyi:", {k: round(v["model_auc"], 3) for k, v in sonuc["surumler"].items()},
+          "topraksız", round(sonuc["model_auc_topraksiz"], 3))
+    return sonuc
 
 
 def tarim(L, profil):
@@ -99,7 +186,9 @@ def tarim(L, profil):
                       "tutarlılık sınamasıdır: model çiftçilerin seçtiği yerlerin mantığını yeniden üretiyor mu?",
         "n_hedef": int(hedef.sum()), "n_karsit": int((~hedef).sum()),
         **ozet(model, hedef),
+        "toprak_deneyi": toprak_deneyi(s, L, gecerli, hedef),
         "kriter_auc": kriter_auclari(s, L, gecerli, hedef, haric=("arazi",)),
+        "ogrenme": ogrenme(s, L, gecerli, hedef),
     }
 
 
@@ -180,8 +269,10 @@ def main():
         print("   ", {k: round(v, 2) for k, v in r["kriter_auc"].items()})
         print("   ", [(c["sinif"], round(c["oran"], 2)) for c in r["siniflar"]])
     CIKTI.write_text(json.dumps(sonuc, ensure_ascii=False, indent=1), encoding="utf-8")
+    veri = {ad: r["ogrenme"]["agirlik_veri"] for ad, r in sonuc.items() if "ogrenme" in r}
+    VERI_AGIRLIK_DOSYASI.write_text(json.dumps(veri, ensure_ascii=False, indent=1), encoding="utf-8")
     grafik(sonuc)
-    print("Kaydedildi:", CIKTI.relative_to(ROOT), GRAFIK.relative_to(ROOT))
+    print("Kaydedildi:", CIKTI.relative_to(ROOT), VERI_AGIRLIK_DOSYASI.relative_to(ROOT), GRAFIK.relative_to(ROOT))
 
 
 if __name__ == "__main__":

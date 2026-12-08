@@ -71,6 +71,45 @@ def kisitsiz_puan(senaryo: Senaryo, L: dict, haric=(), sadece=None) -> np.ndarra
     return (sum(w[ad] / toplam * norm[ad] for ad in kullan) * 100).astype("float32")
 
 
+# --------------------------------------------------------------------------------------
+# Veriden ağırlık öğrenme
+# --------------------------------------------------------------------------------------
+def lojistik_ogren(X, y, pozitif: bool = True, l2: float = 1e-4) -> tuple[float, np.ndarray]:
+    """Lojistik regresyon: P(olay) = σ(b0 + Σ βk xk). X: (örnek, kriter), 0–1 kriter puanları.
+
+    pozitif=True ise βk ≥ 0 (L-BFGS-B sınırı). Böylece β / Σβ doğrudan WLC ağırlığı olur: σ tekdüze arttığı için
+    Σ βk xk ile sıralamak, lojistik olasılıkla sıralamakla aynıdır. Yani bu ağırlıklar, modelin biçimini
+    (pozitif ağırlıklı toplam) bozmadan veriye en iyi uyan ağırlıklardır.
+    pozitif=False: Kısıtsız katsayılar. Negatif çıkan kriter gerçekte ters yönde çalışıyor demektir.
+    """
+    from scipy.optimize import minimize
+    X, y = np.asarray(X, dtype=float), np.asarray(y, dtype=float)
+    A = np.column_stack([np.ones(len(X)), X])
+
+    def kayip(p):
+        z = A @ p
+        # log(1 + e^z) − y z, sayısal olarak kararlı hali
+        nll = np.mean(np.logaddexp(0, z) - y * z) + l2 * np.sum(p[1:] ** 2)
+        g = A.T @ (1 / (1 + np.exp(-z)) - y) / len(y)
+        g[1:] += 2 * l2 * p[1:]
+        return nll, g
+
+    sinir = [(None, None)] + [(0, None) if pozitif else (None, None)] * X.shape[1]
+    p = minimize(kayip, np.zeros(A.shape[1]), jac=True, method="L-BFGS-B", bounds=sinir).x
+    return float(p[0]), p[1:]
+
+
+def mekansal_katlar(satir, sutun, blok: int, k: int = 5, tohum: int = 0) -> np.ndarray:
+    """Her pikselin çapraz doğrulama katı (0..k-1). Pikseller blok × blok'luk karelere toplanır, kare kare dağıtılır.
+
+    Rastgele piksel bölmek komşu pikselleri hem eğitime hem teste koyar (komşular birbirine çok benzer), başarı
+    olduğundan iyi görünür. Kare bloklar: Model bir bölgeden öğrenip hiç görmediği başka bir bölgede sınanır.
+    """
+    kare = (np.asarray(satir) // blok) * 100_000 + np.asarray(sutun) // blok
+    benzersiz, ters = np.unique(kare, return_inverse=True)
+    return np.random.default_rng(tohum).integers(0, k, len(benzersiz))[ters]
+
+
 def ozet(puan, hedef, ornek: int = 400_000, tohum: int = 0) -> dict:
     """Bir model puanı için bütün ölçüler. Grafik eğrisi hızlı çizilsin diye ROC rastgele bir alt örnekten."""
     puan, hedef = np.asarray(puan, dtype=float), np.asarray(hedef, dtype=bool)

@@ -128,3 +128,20 @@ def test_kararlilik_orani_uc_durumlar():
     oran = kararlilik_orani(X, w0, n=300)    # 2. piksel: 80 sınırında → sınıfı sık sık değişir
     assert oran[0] == 1.0
     assert 0.2 < oran[1] < 0.8
+
+
+def test_veriden_ogrenilen_agirliklar():
+    from arazi.mcda import VERI_AGIRLIKLARI, VERI_ANAHTARI
+    assert set(VERI_AGIRLIKLARI) == {"konut", "tarim"}
+    for ad, w in VERI_AGIRLIKLARI.items():
+        s = SENARYOLAR[ad]
+        assert set(w) == {k.ad for k in s.kriterler} and sum(w.values()) == pytest.approx(1)
+        assert w["arazi"] == pytest.approx(s.agirliklar["arazi"])     # öğrenilmedi, uzman değerinde sabit
+        w2, cr = onemlerden_agirliklar(s, {VERI_ANAHTARI: 1})
+        assert w2 == w and cr is None
+
+
+def test_sifir_agirlikta_kararlilik_calisir():
+    from arazi.mcda import agirlik_ornekleri
+    W = agirlik_ornekleri([0.6, 0.4, 0.0], n=500)
+    assert not np.isnan(W).any() and np.allclose(W.sum(axis=1), 1) and W[:, 2].max() < 0.02

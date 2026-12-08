@@ -35,6 +35,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 6 | Nokta ve alan sorgusu | Koordinat/parsel → puan, kriter dökümü, açıklamalı rapor | ✅ |
 | 7 | Web arayüzü | Streamlit + folium, Web Mercator, veri paketleme, Monte Carlo kararlılık, PDF rapor, test + CI | ✅ |
 | 8 | Doğrulama ve yer seçimi | Zamansal doğrulama (GHSL 2000→2020), ROC/AUC, bağlantılı bileşenler, morfolojik açma | ✅ |
+| 9 | Veriden öğrenilen ağırlıklar | Lojistik regresyon, mekânsal çapraz doğrulama, SoilGrids, betimleyici ve kuralcı model | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -96,12 +97,12 @@ Her öğenin ne yaptığı ve sayıların nasıl okunacağı: **[Uygulama kılav
 |---|---|
 | 🗺️ **Uygunluk haritası** | Konut, tarım veya GES için il genelinde 0–100 puan haritası |
 | 📍 **Nokta ve ⬟ parsel sorgusu** | Tıklanan noktanın ya da çizilen alanın raporu: puan, sınıf, öneri, güçlü ve zayıf yönler, katkı/kayıp dökümü |
-| ⚖️ **Ağırlıkları değiştir** | Kriterlerin önemini kendin ver. AHP ile yeni ağırlıklar, CR kontrolü, harita ve rapor anında güncellenir |
+| ⚖️ **Ağırlıkları değiştir** | Kriterlerin önemini kendin ver (AHP, CR kontrolü) ya da **veriden öğrenilen** ağırlıkları seç. Harita ve rapor anında güncellenir |
 | 🎯 **Kararlılık** | "Ağırlıklar biraz farklı olsaydı sonuç değişir miydi?" Monte Carlo ile her yer için güven ölçüsü, haritada ayrı katman |
 | 🔀 **Karşılaştırma** | En fazla üç yeri yan yana koy: puanlar, kriterler ve farkı en çok yaratan kriterler |
 | 📥 **Rapor indirme** | İki sayfalık PDF (puanlar, kararlılık, küçük haritalar, kriter dökümü), Excel'de açılan CSV, düz metin |
 | 🔎 **Alan bul** | "Nereye yapmalıyım?" İl veya ilçede puanı eşiğin üstünde, yeterince büyük ve toplu en iyi alanları bulur, haritada numaralı gösterir |
-| ✅ **Doğrulama** | Model gerçeği ne kadar tahmin ediyor? 2000–2020 yapılaşmasıyla ROC eğrisi, AUC ve kriter bazında sonuç |
+| ✅ **Doğrulama** | Model gerçeği ne kadar tahmin ediyor? 2000–2020 yapılaşmasıyla ROC eğrisi, AUC, kriter bazında sonuç. Uzman ve veri ağırlıklarının karşılaştırması, toprak deneyi |
 
 **Canlı:** <https://arazi-degerleme.streamlit.app/>. Uzun süre kullanılmazsa uyku moduna geçer, ilk açılış ~30 sn sürebilir.
 
@@ -217,6 +218,22 @@ Hangi kriterin ne kadar önemli olduğu bilimsel bir sabit değil, bir **değer 
 **Denemeye değer:** Konutta *Faya uzaklık* önemini 8'den 1'e indir. Gölcük kıyısı 77'den 98'e çıkar, körfez kıyısı yeşile döner.
 Model "en uygun yer" hakkında kesin bir cevap vermez. Cevap, risk konusunda ne kadar temkinli olduğuna bağlıdır.
 
+**Ağırlık kaynağı: Uzman (AHP) / Veriden öğrenilen.** Konut ve tarımda ağırlıkları önem puanları yerine **gerçekte
+olandan** da alabilirsin. Konutta ağırlıklar 2000–2020'de nerenin yapılaştığından, tarımda bugün nerede tarım
+yapıldığından lojistik regresyonla öğrenildi. *Veriden öğrenilen* seçilince kaydırıcılar kapanır, tablo öğrenilen
+ağırlıkları uzman ağırlıklarıyla yan yana gösterir. CR hesaplanmaz, çünkü AHP kullanılmadı. GES için bu seçenek yok
+(örnek çok küçük).
+
+| | Uzman (AHP) | Veriden öğrenilen |
+|---|---|---|
+| Cevapladığı soru | *Nereye yapılaşılmalı?* (kuralcı) | *Bugüne kadar nereye yapılaşıldı?* (betimleyici) |
+| Konutta faya uzaklık ağırlığı | %23 | %0,3 |
+| Gölcük kıyısı (faya ~1 km) | 77 | **100** |
+| Gerçek yapılaşmayı sıralama (AUC) | 0,81 | 0,96 |
+
+Veri daha iyi tahmin ediyor ama fayı görmezden geliyor. Deprem bölgesinde planlama ilk soruyu sormalı. Ayrıntı:
+✅ Doğrulama sekmesi ve [docs/09](docs/09_veri_agirliklari_ve_toprak.md).
+
 ### Kararlılık (🎯): Bu sonuca ne kadar güvenebilirim?
 
 Ağırlıklar bir değer yargısı olduğu için "ağırlıklar biraz farklı olsaydı sonuç değişir miydi?" sorusu önemlidir.
@@ -314,7 +331,34 @@ almış mı?* (Kaynak: AB Ortak Araştırma Merkezi'nin GHSL uydu tabanlı yapı
 - ⚠️ **Asıl bulgu: Faya uzaklık ters çalışıyor** (tek başına AUC 0,23). Faya 5 km'den yakın bant boş arazinin %9'u, ama
   yeni yapılaşmanın **%35'i** orada. Model *olması gerekeni* söylüyor (fay hattından uzak dur). Kocaeli ise 1999
   depreminden sonra da sanayi ve ulaşım koridoru boyunca, fay hattının hemen yanında büyümüş.
-- Tarımda yer seçimini model dışındaki şeyler (toprak, su, mülkiyet) belirliyor. Toprak verisi modelin en büyük eksiği.
+- Tarımda yer seçimini model dışındaki şeyler (su, mülkiyet, toprak) belirliyor. Toprak verisi denendi, işe yaramadı
+  (aşağıdaki *Toprak deneyi*).
+
+**🧠 Uzman mı, veri mi?** (konut ve tarım) Ağırlıklar veriden öğrenilince sonuç nasıl değişiyor?
+
+| Gösterge | Nasıl okunur |
+|---|---|
+| **Uzman / Veriden öğrenilen AUC** | İki ağırlık setinin gerçek olayları sıralama başarısı. **Mekânsal çapraz doğrulamayla** ölçülür: İl 5 km'lik karelere bölünür, ağırlıklar bir grup karede öğrenilip hiç görmediği karelerde sınanır. |
+| **Ağırlık grafiği** | Her kriter için uzman (gri) ve veri (mavi) ağırlığı. |
+| **Kısıtsız model** | Ağırlığın eksi olmasına izin verilince her kriterin yönü: ＋ olayı artırıyor, − azaltıyor, ≈0 etkisiz. |
+| **⚖️ Bu ağırlıkları haritada kullan** | Kenar çubuğundaki ağırlık kaynağını *Veriden öğrenilen* yapar. |
+
+Konutta veri AUC'yi 0,81'den 0,96'ya çıkarıyor. Fay tek başına ters görünüyordu, ama diğer kriterler sabit tutulunca
+etkisi ~0. Yapılaşma faya yakın olduğu için değil, yollar ve hizmetler fay koridorunda olduğu için orada. Not: Verinin
+en çok önem verdiği hastane, yol ve okul/market OSM'nin bugünkü hali; bir kısmı yapılaşmanın ardından gelmiş olabilir.
+
+**🧪 Toprak deneyi** (tarım) SoilGrids'ten (ISRIC, 250 m) pH, kil, organik karbon ve taşlılık indirilip tarıma
+*toprak kalitesi* kriteri olarak denendi:
+
+| Sürüm | Toprak tek başına AUC | Tarım modeli AUC |
+|---|---|---|
+| Toprak yok (bugünkü model) | — | **0,642** |
+| Ders kitabı eşikleri | 0,52 (her yer ~tam puan) | 0,643 |
+| Kocaeli aralığına göre eşikler | 0,40 (ters!) | 0,631 |
+
+**Toprak modele eklenmedi.** SoilGrids Kocaeli'nin açık arazilerini tarım için neredeyse tekdüze uygun gösteriyor.
+Tarım arazisinde organik karbon *düşük*, çünkü sürüm onu azaltır: Bu özellik tarımın nedeni değil sonucu. Ölçmeden
+eklenseydi model sessizce kötüleşecekti.
 
 Arazi örtüsü kriteri doğrulamada çıkarıldı. Bugünkü yapılaşmayı içerdiği için model cevabı kopyalardı. Ayrıntılar,
 tanımlar ve sınırlar: [docs/08_dogrulama_ve_yer_secimi.md](docs/08_dogrulama_ve_yer_secimi.md).
@@ -382,7 +426,7 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-59 test. Kapsadıkları:
+65 test. Kapsadıkları:
 
 - üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
 - referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
@@ -390,7 +434,9 @@ uv run pytest
 - CSV ve PDF raporu (PDF iki sayfa mı),
 - anlık hesaplanan uygunluk ve kararlılık haritalarının repodaki hazır PNG'lerle piksel piksel aynı olması,
 - doğrulama ölçüleri (AUC uç durumları, yakalama, sıklık oranı) ve repodaki doğrulama sonucunun yapısı,
-- alan bulma: sıralama, en küçük alan, ilçe filtresi, ince şeritlerin temizlenmesi, Web Mercator'da doğru alan hesabı.
+- alan bulma: sıralama, en küçük alan, ilçe filtresi, ince şeritlerin temizlenmesi, Web Mercator'da doğru alan hesabı,
+- ağırlık öğrenme: lojistik regresyonun yapay veride doğru yönleri bulması, mekânsal katlar, öğrenilen ağırlıkların
+  yapısı, sıfır ağırlıklı kriterde kararlılık, öğrenilen ağırlıkla Gölcük puanının yükselmesi.
 
 Testler repodaki web veri paketiyle çalışır, her push'ta GitHub Actions'ta otomatik koşar.
 
@@ -423,6 +469,19 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Web arayüzü | 🔎 Alan bul ve ✅ Doğrulama sekmeleri, bulunan alanlar haritada numaralı | `web/app.py` |
 | Testler | 14 yeni test (toplam 59) | `tests/test_dogrulama.py`, `tests/test_yer_bul.py` |
 
+## Aşama 9'da neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| Ağırlık öğrenme | Pozitif sınırlı lojistik regresyon (L-BFGS-B): ağırlıklar ≥ 0, model biçimi (WLC) korunuyor | `dogrulama.lojistik_ogren` |
+| Mekânsal çapraz doğrulama | 5 km'lik kareler, 5 kat. Rastgele piksel bölmenin şişirdiği başarı önlendi | `dogrulama.mekansal_katlar` |
+| Konut | Veri AUC 0,81 → 0,96, ama fayı görmezden geliyor (%23 → %0,3). Gölcük kıyısı 77 → 100 | [docs/09](docs/09_veri_agirliklari_ve_toprak.md) |
+| Tarım | Veri yalnızca +0,01. Eğim ve yol önemli, taşkın ve pazar etkisiz | `src/arazi/veri_agirliklari.json` |
+| Toprak verisi | SoilGrids (pH, kil, organik karbon, taş, 0–30 cm), `/vsicurl/` ile sadece Kocaeli indirildi | `scripts/toprak.py` |
+| Toprak deneyi | Kriter etkisiz (ders kitabı eşikleri) ya da ters (il aralığı): **modele eklenmedi** | ✅ Doğrulama sekmesi |
+| Web arayüzü | Ağırlık kaynağı seçimi (Uzman / Veriden öğrenilen), 🧠 ve 🧪 bölümleri | `web/app.py` |
+| Testler | 6 yeni test (toplam 65) | `tests/` |
+
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
 ## Kurulum
@@ -444,7 +503,7 @@ src/arazi/        notebook'larda ortak kullanılan kod
 docs/             aşama notları ve öğrenilenler
 outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
 web/              Streamlit uygulaması, küçültülmüş veri paketi ve harita katmanları
-scripts/          web veri paketini ve doğrulama sonucunu üreten scriptler
+scripts/          web veri paketi, doğrulama + ağırlık öğrenme ve toprak verisi scriptleri
 tests/            pytest testleri (GitHub Actions'ta her push'ta çalışır)
 ```
 
@@ -457,6 +516,7 @@ tests/            pytest testleri (GitHub Actions'ta her push'ta çalışır)
 | Arazi örtüsü | ESA WorldCover 2021 | CC BY 4.0 |
 | Diri faylar | GEM Global Active Faults | CC BY-SA 4.0 |
 | Yapılaşma 2000 ve 2020 (doğrulama) | GHSL GHS-BUILT-S R2023A, AB Ortak Araştırma Merkezi | CC BY 4.0 |
+| Toprak özellikleri (deney) | SoilGrids 2.0, ISRIC | CC BY 4.0 |
 
 ## Yorum kararları
 

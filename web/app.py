@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT / "src"))  # bulutta paket kurulmadan 'arazi' modül
 # Streamlit Cloud yeni commit'i çekince sadece app.py'yi yeniden çalıştırır. src/arazi altındaki modüller
 # süreçte eski halleriyle kalır (yeni fonksiyonlar "ImportError" verir) ve st.cache_data eski sonuçları/katmanları
 # vermeye devam eder. Model veya katman dosyaları değiştiyse modülleri bir kez at ve önbellekleri temizle.
-_arazi_surum = max(f.stat().st_mtime for f in [*(ROOT / "src" / "arazi").glob("*.py"), *(WEB / "katmanlar").iterdir()])
+_arazi_surum = max(f.stat().st_mtime for f in [*(ROOT / "src" / "arazi").glob("*.py"), *(ROOT / "src" / "arazi").glob("*.json"),
+                                                *(WEB / "katmanlar").iterdir()])
 _onbellegi_temizle = getattr(sys, "_arazi_surum", None) not in (None, _arazi_surum)
 if getattr(sys, "_arazi_surum", None) != _arazi_surum:
     for _ad in [m for m in sys.modules if m == "arazi" or m.startswith("arazi.")]:
@@ -42,8 +43,8 @@ from streamlit_folium import st_folium  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
-from arazi.mcda import (KATMANLAR, SENARYOLAR, kararlilik_haritasi, katman_yolu, onemlerden_agirliklar,  # noqa: E402
-                        uygunluk)
+from arazi.mcda import (KATMANLAR, SENARYOLAR, VERI_AGIRLIKLARI, VERI_ANAHTARI, kararlilik_haritasi,  # noqa: E402
+                        katman_yolu, onemlerden_agirliklar, uygunluk)
 from arazi.pdf_rapor import pdf_rapor  # noqa: E402
 from arazi.raster import oku  # noqa: E402
 from arazi.sorgu import (KapsamDisi, alan_sorgula, csv_tablosu, kararlilik, kriter_tablosu,  # noqa: E402
@@ -133,7 +134,7 @@ def pdf_bayt(secim: tuple, ozel_json: str) -> bytes:
     ozel = json.loads(ozel_json)
     rgba = {ad: harita_rgba(ad, json.dumps(ozel.get(ad, {}), sort_keys=True)) for ad in SENARYOLAR}
     tr, ilceler = pdf_altlik()
-    return pdf_rapor(sonuc, secim, rgba, tr, ilceler, [SENARYOLAR[a].baslik for a in ozel])
+    return pdf_rapor(sonuc, secim, rgba, tr, ilceler, [ozel_etiket(a, ozel) for a in ozel])
 
 
 @st.cache_resource
@@ -195,10 +196,30 @@ def secim_adi(secim: tuple, sonuc) -> str:
     return f"⬟ {sonuc.ilce or '—'} parseli ({sonuc.alan_m2 / 1e4:,.1f} ha)"
 
 
+UZMAN, VERI = "Uzman (AHP)", "Veriden öğrenilen"
+
+
+def ozel_etiket(senaryo: str, onemler: dict) -> str:
+    return SENARYOLAR[senaryo].baslik + (" (veriden öğrenilen)" if onemler[senaryo].get(VERI_ANAHTARI) else "")
+
+
 def varsayilana_don(senaryo: str):
     st.session_state["onemler"].pop(senaryo, None)
     for k in SENARYOLAR[senaryo].kriterler:   # silmek yetmiyor, form içindeki kaydırıcı eski değerini gösteriyor
         st.session_state[f"onem_{senaryo}_{k.ad}"] = k.onem
+    st.session_state[f"kaynak_{senaryo}"] = UZMAN
+
+
+def kaynak_degisti(senaryo: str):
+    if st.session_state[f"kaynak_{senaryo}"] == VERI:
+        st.session_state["onemler"][senaryo] = {VERI_ANAHTARI: 1}
+    else:
+        varsayilana_don(senaryo)
+
+
+def veri_agirligini_kullan(senaryo: str):
+    st.session_state["onemler"][senaryo] = {VERI_ANAHTARI: 1}
+    st.session_state[f"kaynak_{senaryo}"] = VERI
 
 
 # --------------------------------------------------------------------------------------
@@ -221,27 +242,44 @@ saydamlik = st.sidebar.slider("Katman saydamlığı", 0.0, 1.0, 0.75, 0.05)
 ONEMLER = st.session_state.setdefault("onemler", {})   # {senaryo: {kriter: önem 1–9}}, sadece değiştirilenler
 sen = SENARYOLAR[senaryo]
 varsayilan = {k.ad: k.onem for k in sen.kriterler}
+veri_secili = bool(ONEMLER.get(senaryo, {}).get(VERI_ANAHTARI))
 with st.sidebar.expander(f"⚖️ Ağırlıkları değiştir ({sen.baslik})", expanded=senaryo in ONEMLER):
-    with st.form(f"agirlik_{senaryo}", border=False):
-        st.caption("Her kriterin önemini 1–9 arası ayarla. Ağırlıklar AHP ile yeniden hesaplanır, "
-                   "harita ve rapor güncellenir.")
-        for k in sen.kriterler:   # senaryo değişince Streamlit görünmeyen kaydırıcıların durumunu siler, geri yükle
-            st.session_state.setdefault(f"onem_{senaryo}_{k.ad}", ONEMLER.get(senaryo, {}).get(k.ad, k.onem))
-        secim = {k.ad: st.slider(k.etiket, 1, 9, key=f"onem_{senaryo}_{k.ad}") for k in sen.kriterler}
-        if st.form_submit_button("Uygula", type="primary", use_container_width=True):
-            if secim == varsayilan:
-                ONEMLER.pop(senaryo, None)
-            else:
-                ONEMLER[senaryo] = secim
-    st.button("Varsayılana dön", on_click=varsayilana_don, args=(senaryo,),
-              disabled=senaryo not in ONEMLER, use_container_width=True)
+    if senaryo in VERI_AGIRLIKLARI:
+        # Durumun asıl kaynağı ONEMLER. Senaryo değişince Streamlit görünmeyen radyonun durumunu siler, geri yükle
+        st.session_state.setdefault(f"kaynak_{senaryo}", VERI if veri_secili else UZMAN)
+        st.radio("Ağırlık kaynağı", [UZMAN, VERI], key=f"kaynak_{senaryo}", on_change=kaynak_degisti,
+                 args=(senaryo,), horizontal=True,
+                 help="Uzman: önem puanlarından AHP ile. Veriden öğrenilen: 2000–2020'de gerçekte nerenin "
+                      "yapılaştığından (tarımda bugün nerede tarım yapıldığından) lojistik regresyonla. "
+                      "Ayrıntı: ✅ Doğrulama sekmesi.")
+    else:
+        st.caption("Bu senaryo için veriden öğrenilmiş ağırlık yok (doğrulama örneği çok küçük).")
+    if veri_secili:
+        st.caption("Ağırlıklar veriden öğrenildi: Model gerçekte *olanı* tarif ediyor. Kaydırıcılar bu modda "
+                   "kapalı. Kendi önem puanlarını vermek için *Uzman (AHP)*'ye dön.")
+    else:
+        with st.form(f"agirlik_{senaryo}", border=False):
+            st.caption("Her kriterin önemini 1–9 arası ayarla. Ağırlıklar AHP ile yeniden hesaplanır, "
+                       "harita ve rapor güncellenir.")
+            for k in sen.kriterler:   # senaryo değişince Streamlit görünmeyen kaydırıcıların durumunu siler, geri yükle
+                st.session_state.setdefault(f"onem_{senaryo}_{k.ad}", ONEMLER.get(senaryo, {}).get(k.ad, k.onem))
+            secim = {k.ad: st.slider(k.etiket, 1, 9, key=f"onem_{senaryo}_{k.ad}") for k in sen.kriterler}
+            if st.form_submit_button("Uygula", type="primary", use_container_width=True):
+                if secim == varsayilan:
+                    ONEMLER.pop(senaryo, None)
+                else:
+                    ONEMLER[senaryo] = secim
+        st.button("Varsayılana dön", on_click=varsayilana_don, args=(senaryo,),
+                  disabled=senaryo not in ONEMLER, use_container_width=True)
     aktif_w, aktif_cr = onemlerden_agirliklar(sen, ONEMLER.get(senaryo, {}))
     st.dataframe(pd.DataFrame({
         "Kriter": [k.etiket for k in sen.kriterler],
         "Ağırlık %": [round(aktif_w[k.ad] * 100, 1) for k in sen.kriterler],
-        "Varsayılan %": [round(sen.agirliklar[k.ad] * 100, 1) for k in sen.kriterler],
+        "Uzman (AHP) %": [round(sen.agirliklar[k.ad] * 100, 1) for k in sen.kriterler],
     }), hide_index=True, use_container_width=True)
-    if aktif_cr < 0.1:
+    if aktif_cr is None:
+        st.caption("Veriden öğrenilen ağırlıklarda AHP kullanılmadığı için tutarlılık oranı (CR) yok.")
+    elif aktif_cr < 0.1:
         st.caption(f"Tutarlılık oranı CR = {aktif_cr:.3f} (< 0,10, kabul edilebilir)")
     else:
         st.warning(f"CR = {aktif_cr:.3f} ≥ 0,10: Önem puanları arasındaki farklar çok büyük, "
@@ -431,7 +469,7 @@ def rapor_sekmesi(secili):
         st.subheader(f"⬟ Parsel · {sonuc.ilce or '—'}")
         st.caption(f"Alan: {sonuc.alan_m2 / 1e4:,.1f} ha")
     if ONEMLER:
-        st.info("⚖️ Özel ağırlıklar kullanılıyor: " + ", ".join(SENARYOLAR[a].baslik for a in ONEMLER))
+        st.info("⚖️ Özel ağırlıklar kullanılıyor: " + ", ".join(ozel_etiket(a, ONEMLER) for a in ONEMLER))
 
     kararliliklar = {ad: kararlilik(s) for ad, s in sonuc.senaryolar.items()}
     for kol, (ad, s) in zip(st.columns(3), sonuc.senaryolar.items()):
@@ -516,7 +554,7 @@ def karsilastirma_sekmesi():
         st.info("Karşılaştırma için en az bir yer daha ekle.")
         return
     if ONEMLER:
-        st.caption("⚖️ Özel ağırlıklar kullanılıyor: " + ", ".join(SENARYOLAR[a].baslik for a in ONEMLER))
+        st.caption("⚖️ Özel ağırlıklar kullanılıyor: " + ", ".join(ozel_etiket(a, ONEMLER) for a in ONEMLER))
 
     # Puan özeti: satır senaryo, sütun yer
     st.markdown("##### Puanlar")
@@ -598,7 +636,8 @@ def alan_bul_sekmesi():
         if st.form_submit_button("🔎 Bul", type="primary", use_container_width=True):
             ozel = json.dumps(ONEMLER.get(senaryo, {}), sort_keys=True)
             st.session_state["bulunan"] = {
-                "senaryo": senaryo, "ozel": senaryo in ONEMLER, "ilce": ilce, "esik": esik, "min_ha": min_ha,
+                "senaryo": senaryo, "ilce": ilce, "esik": esik, "min_ha": min_ha,
+                "ozel": ("veriden öğrenilen ağırlıklarla" if veri_secili else "özel ağırlıklarla") if senaryo in ONEMLER else "",
                 "alanlar": alan_bul(senaryo, ozel, None if ilce == "Tüm il" else ilce, esik, float(min_ha), int(n),
                                     "alan" if sirala == "Büyüklük" else "puan")}
             st.rerun()   # haritadaki turuncu alanlar hemen görünsün
@@ -614,7 +653,7 @@ def alan_bul_sekmesi():
                    "bir alan yok. Eşiği düşür veya en küçük alanı küçült.")
         return
     st.markdown(f"##### {b['ilce']}: {baslik} için en uygun {len(b['alanlar'])} alan"
-                + (" (özel ağırlıklarla)" if b["ozel"] else ""))
+                + (f" ({b['ozel']})" if b["ozel"] else ""))
     st.caption(f"Her pikseli ≥ {b['esik']} puan, en az {b['min_ha']} ha. Puanlar ~60 m'lik web ızgarasından; "
                "📋 ile açılan parsel raporu 30 m çözünürlükte hesaplanır, birkaç puan farklı olabilir.")
     for a in b["alanlar"]:
@@ -647,6 +686,91 @@ def _virgul(x: float, basamak: int = 2) -> str:
 
 def _binlik(x: float) -> str:
     return f"{x:,.0f}".replace(",", ".")
+
+
+def uzman_mi_veri_mi(ad: str, r: dict):
+    """Doğrulama sekmesi: veriden öğrenilen ağırlıklar uzman (AHP) ağırlıklarıyla karşılaştırılıyor."""
+    import altair as alt
+    o = r["ogrenme"]
+    etiket = {k.ad: k.etiket for k in SENARYOLAR[ad].kriterler}
+    st.divider()
+    st.markdown("#### 🧠 Uzman mı, veri mi?")
+    st.markdown(f"Ağırlıkları uzman görüşü yerine **veriden** öğrensek ne olur? Yukarıdaki {r['hedef_adi']} verisine "
+                "lojistik regresyon uyduruldu. Ağırlıklar ≥ 0 tutuldu, böylece model biçimi (ağırlıklı toplam) "
+                "aynı kalıyor ve ağırlıklar doğrudan kullanılabiliyor.")
+    uzman, veri = np.mean(o["cv"]["uzman"]), np.mean(o["cv"]["veri"])
+    c1, c2 = st.columns(2)
+    c1.metric("Uzman (AHP) AUC", _virgul(uzman), _auc_yorum(uzman), delta_color="off")
+    c2.metric("Veriden öğrenilen AUC", _virgul(veri), f"{_virgul(veri - uzman)} fark", delta_color="normal")
+    st.caption(f"**Mekânsal çapraz doğrulama:** İl {o['blok_km']:.0f} km'lik karelere bölündü, kareler {o['kat']} gruba "
+               "dağıtıldı. Ağırlıklar 4 grupta öğrenilip **hiç görmediği** 5. grupta sınandı (5 kez). Rastgele piksel "
+               "bölmek komşu pikselleri hem eğitime hem teste koyar ve başarıyı şişirir.")
+
+    satirlar = []
+    for k, w in o["agirlik_veri"].items():
+        satirlar += [{"Kriter": etiket[k], "Kaynak": UZMAN, "Ağırlık %": o["agirlik_uzman"][k] * 100},
+                     {"Kriter": etiket[k], "Kaynak": VERI, "Ağırlık %": w * 100}]
+    st.altair_chart(alt.Chart(pd.DataFrame(satirlar)).mark_bar().encode(
+        y=alt.Y("Kriter", sort=[etiket[k] for k in o["agirlik_uzman"]], title=None),
+        yOffset=alt.YOffset("Kaynak", sort=None), x=alt.X("Ağırlık %"),
+        color=alt.Color("Kaynak", sort=None, scale=alt.Scale(range=["#7f7f7f", "#1f77b4"]),
+                        legend=alt.Legend(orient="top", title=None)),
+        tooltip=["Kriter", "Kaynak", alt.Tooltip("Ağırlık %", format=".1f")],
+    ).properties(height=55 * len(o["agirlik_veri"])), use_container_width=True)
+    sabit = ", ".join(etiket[k] for k in o["sabit_tutulan"])
+    st.caption(f"{sabit} öğrenilmedi (hedefle aynı veriden geliyor), uzman değerinde sabit tutuldu.")
+
+    serbest = o["katsayi_serbest"]
+    st.markdown("**Kısıtsız model (ağırlık eksi olabilir):** " + ", ".join(
+        f"{etiket[k]} {'＋' if b > 0.1 else '−' if b < -0.1 else '≈0'}" for k, b in
+        sorted(serbest.items(), key=lambda x: -x[1])))
+    if ad == "konut":
+        st.markdown(
+            f"- Veri AUC'yi **{_virgul(veri - uzman)}** artırıyor. Farkın çoğu hastaneye süre, yol ve okul/market "
+            "kriterlerinden geliyor. Bunlar OSM'nin bugünkü hali; hizmetler yapılaşmanın *ardından* gelmiş olabilir. "
+            "Yani veri ağırlıkları kısmen sonucu nedeni gibi okuyor.\n"
+            f"- **Fay:** Tek başına ters (AUC {_virgul(r['kriter_auc']['fay'])}), ama diğer kriterler sabit tutulunca "
+            f"etkisi ~0 (katsayı {_virgul(serbest['fay'])}). Yapılaşma faya yakın olduğu için değil, yollar ve hizmetler "
+            "fay koridorunda olduğu için orada. Veri, fayı **görmezden geliyor**: uzman %"
+            f"{o['agirlik_uzman']['fay'] * 100:.0f}, veri %{_virgul(o['agirlik_veri']['fay'] * 100, 1)}.\n"
+            "- **Hangisi doğru?** İkisi farklı soruları cevaplıyor. Veri ağırlıkları *bugüne kadar nereye yapılaşıldı* "
+            "sorusunu, uzman ağırlıkları *nereye yapılaşılmalı* sorusunu. Deprem bölgesinde ikincisi daha önemli.")
+    else:
+        st.markdown(f"- Veri AUC'yi yalnızca **{_virgul(veri - uzman)}** artırıyor: Tarımda yer seçimini modeldeki "
+                    "kriterler zayıf açıklıyor. Eğim ve yol önemli, taşkın ve pazara yakınlık etkisiz çıkıyor.")
+    st.button("⚖️ Bu ağırlıkları haritada kullan", on_click=veri_agirligini_kullan, args=(ad,),
+              disabled=bool(ONEMLER.get(ad, {}).get(VERI_ANAHTARI)), key=f"veri_kullan_{ad}",
+              help="Kenar çubuğundaki 'Ağırlık kaynağı'nı 'Veriden öğrenilen' yapar. Harita, rapor, kararlılık ve alan "
+                   "bulma bu ağırlıklarla hesaplanır.")
+
+
+def toprak_deneyi(d: dict):
+    st.divider()
+    st.markdown("#### 🧪 Toprak deneyi: Toprak verisi tarım modelini iyileştirir mi?")
+    st.markdown("Tarım modelinin en büyük eksiği toprak sanılıyordu. **SoilGrids** (ISRIC, 250 m) verisinden pH, kil, "
+                "organik karbon ve taşlılık (0–30 cm) indirildi, *toprak kalitesi* kriteri olarak (önem 6) denendi.")
+    tablo = pd.DataFrame({b["etiket"]: {"Tarım arazisi (medyan)": b["tarim"], "Diğer açık arazi (medyan)": b["diger"],
+                                        "İlin %90'ı": f"{b['p05']:.1f}–{b['p95']:.1f}"}
+                          for b in d["bilesenler"].values()}).T
+    st.dataframe(tablo, use_container_width=True)
+    m, g = d["surumler"]["mutlak"], d["surumler"]["goreli"]
+    st.markdown(
+        f"| Sürüm | Toprak puanı (ilin %90'ı) | Toprak tek başına AUC | Tarım modeli AUC |\n|---|---|---|---|\n"
+        f"| Toprak yok (bugünkü model) | — | — | **{_virgul(d['model_auc_topraksiz'], 3)}** |\n"
+        f"| Ders kitabı eşikleri | {_virgul(m['p05'])}–{_virgul(m['p95'])} | {_virgul(m['toprak_auc'])} | "
+        f"{_virgul(m['model_auc'], 3)} |\n"
+        f"| Kocaeli aralığına göre eşikler | {_virgul(g['p05'])}–{_virgul(g['p95'])} | {_virgul(g['toprak_auc'])} | "
+        f"{_virgul(g['model_auc'], 3)} |")
+    st.markdown(
+        "**Sonuç: Toprak modele eklenmedi.**\n"
+        "- SoilGrids, Kocaeli'nin açık arazilerini tarım için **neredeyse tekdüze uygun** gösteriyor. Ders kitabı "
+        "eşikleriyle her yer tam puana yakın, kriter hiçbir şeyi ayırmıyor.\n"
+        "- Eşikleri ilin aralığına sıkıştırınca kriter, tarımsal olarak anlamsız farkları (pH 7,2 ile 7,1) büyütüyor "
+        "ve **ters** çalışıyor.\n"
+        "- Tarım arazisinde organik karbonun **düşük** olması bekleniyor: sürüm organik karbonu azaltır. Bu özellik "
+        "tarımın nedeni değil sonucu. Ayrıca SoilGrids'in kendisi arazi örtüsünü girdi olarak kullanıyor.\n"
+        "- Ölç → iyileştir → tekrar ölç döngüsü burada kötü bir değişikliği engelledi. Daha ayrıntılı (ör. 1/25.000 "
+        "ölçekli) bir toprak haritası olmadan toprak kriteri anlamlı değil.")
 
 
 def dogrulama_sekmesi():
@@ -723,6 +847,10 @@ def dogrulama_sekmesi():
     st.altair_chart((cubuk + yari).properties(height=40 + 28 * len(kriter)), use_container_width=True)
     st.caption("Kesikli çizgi 0,5 = yazı tura. Altında kalan (kırmızı) kriter gerçekte tersine çalışıyor: "
                "Model o kriterde iyi dediği yeri gerçek seçmemiş.")
+    if "ogrenme" in r:
+        uzman_mi_veri_mi(ad, r)
+    if "toprak_deneyi" in r:
+        toprak_deneyi(r["toprak_deneyi"])
 
 
 with sag:
