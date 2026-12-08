@@ -20,7 +20,7 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 | 0 | Hazırlık | Koordinat referans sistemleri, kara/deniz ayrımı | ✅ |
 | 1 | Vektör veri (OSM) | Nokta/çizgi/poligon, clip, spatial join, choropleth, buffer | ✅ |
 | 2 | Raster veri (DEM) | Mozaik, resampling, referans grid, eğim/bakı, zonal istatistik | ✅ |
-| 3 | Mesafe analizi | Proximity raster, ağ analizi | ⬜ |
+| 3 | Mesafe analizi | Öklid mesafe dönüşümü, graf, Dijkstra, KD-tree | ✅ |
 | 4 | Risk ve kısıtlar | Veri birleştirme, resample, maske | ⬜ |
 | 5 | Uygunluk analizi | Normalizasyon, AHP, ağırlıklı çakıştırma | ⬜ |
 | 6 | Nokta sorgulama | Koordinattan skor ve açıklama | ⬜ |
@@ -37,6 +37,10 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 ![Kocaeli yükseklik ve eğim](outputs/maps/02_kocaeli_yukseklik_egim.png)
 
 *Aşama 2: Copernicus DEM'den yükseklik ve eğim. Arazinin sadece %29'u %10'dan az eğimli.*
+
+![Kocaeli hastane erişimi](outputs/maps/03_kocaeli_hastane_sure.png)
+
+*Aşama 3: Sağlık tesisine kuş uçuşu mesafe ile yol ağı üzerinden hastaneye sürüş süresi karşılaştırması.*
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
@@ -74,5 +78,6 @@ outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
 
 - İmar planı verisi yok. Gerçek kararlar için belediyeden imar durumu alınmalıdır.
 - Kriter ağırlıkları özneldir. Farklı ağırlıklar farklı sonuçlar verir.
+- Sürüş süreleri trafiği hesaba katmaz. Hızlar OSM `maxspeed` etiketinden ya da yol sınıfı ortalamasından alınır.
 - OSM gönüllü verisidir. Hizmet tesisleri (ör. okullar) eksik olabilir. Sonuçlar "OSM'de kayıtlı hizmete yakınlık" olarak okunmalı.
 - DEM çözünürlüğü 30 m ve bir yüzey modeli (DSM): kent ve ormanlarda eğim gerçek zeminden yüksek çıkabilir. Parsel ölçeğinde ayrıntı sınırlıdır.
