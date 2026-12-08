@@ -19,6 +19,14 @@ ROOT = WEB.parent
 os.environ.setdefault("ARAZI_VERI_DIR", str(WEB / "veri"))
 sys.path.insert(0, str(ROOT / "src"))  # bulutta paket kurulmadan 'arazi' modülünü bulabilmek için
 
+# Streamlit Cloud yeni commit'i çekince sadece app.py'yi yeniden çalıştırır. src/arazi altındaki modüller
+# süreçte eski halleriyle kalır ve yeni fonksiyonlar "ImportError" verir. Dosyalar değiştiyse eskileri bir kez at.
+_arazi_surum = max(f.stat().st_mtime for f in (ROOT / "src" / "arazi").glob("*.py"))
+if getattr(sys, "_arazi_surum", None) != _arazi_surum:
+    for _ad in [m for m in sys.modules if m == "arazi" or m.startswith("arazi.")]:
+        del sys.modules[_ad]
+    sys._arazi_surum = _arazi_surum
+
 import folium  # noqa: E402
 import geopandas as gpd  # noqa: E402
 import pandas as pd  # noqa: E402
