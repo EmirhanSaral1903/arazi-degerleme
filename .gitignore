@@ -23,3 +23,6 @@ outputs/maps/*
 
 # osmnx sorgu önbelleği
 cache/
+
+# Claude Code yerel ayarları
+.claude/

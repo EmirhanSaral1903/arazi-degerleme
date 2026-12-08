@@ -4,6 +4,8 @@ Kocaeli ili için açık veriyle **arazi uygunluk / gelişme potansiyeli** anali
 Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok kriterli karar analiziyle
 (MCDA, ağırlıklı çakıştırma + AHP) 0–100 arası bir skorla değerlendirir.
 
+**🌐 Canlı uygulama:** *yayına alınınca buraya eklenecek* · Yerelde çalıştırma: [aşağıda](#web-arayüzü)
+
 > Bu proje öğrenme ve portfolyo amaçlıdır. Skorlar bir "piyasa değeri" değil, seçilen kriterlere
 > göre göreli bir uygunluk göstergesidir. İmar durumu gibi belirleyici bilgiler içermez.
 
@@ -24,7 +26,7 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 | 4 | Risk ve kısıtlar | COG, kategorik resampling, HAND, kısıt maskesi, maruziyet | ✅ |
 | 5 | Uygunluk analizi | Üyelik fonksiyonları, AHP, WLC, duyarlılık, AUC doğrulama | ✅ |
 | 6 | Nokta ve alan sorgusu | Koordinat/parsel → puan, kriter dökümü, açıklamalı rapor | ✅ |
-| 7 | Web arayüzü (isteğe bağlı) | Streamlit + folium | ⬜ |
+| 7 | Web arayüzü | Streamlit + folium, Web Mercator, veri paketleme | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -77,6 +79,18 @@ Senaryo puanları (0–100):
 
 Parsel sorgusu için `--wkt "POLYGON ((...))"` kullan. Ayrıntılar: [docs/06_sorgu.md](docs/06_sorgu.md).
 
+## Web arayüzü
+
+Haritaya tıkla ya da bir parsel çiz. Konut, tarım ve GES puanları nedenleriyle birlikte gelir.
+
+```bash
+uv sync --extra web
+uv run --extra web streamlit run web/app.py
+```
+
+Küçültülmüş veri paketi repoda olduğu için notebook çalıştırmaya gerek yoktur.
+Mimari, yayına alma adımları ve yuvarlamanın etkisi: [docs/07_web.md](docs/07_web.md).
+
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
 ## Kurulum
@@ -97,6 +111,8 @@ notebooks/        aşama aşama analiz notebook'ları
 src/arazi/        notebook'larda ortak kullanılan kod
 docs/             aşama notları ve öğrenilenler
 outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
+web/              Streamlit uygulaması, küçültülmüş veri paketi ve harita katmanları
+scripts/          web veri paketini üreten script
 ```
 
 ## Veri kaynakları

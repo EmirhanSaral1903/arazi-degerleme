@@ -1,0 +1,12 @@
+# Streamlit Community Cloud bu dosyayı okur (uygulamanın klasöründe olduğu için kökteki pyproject.toml yerine)
+streamlit>=1.40
+streamlit-folium>=0.22
+folium>=0.17
+geopandas>=1.0
+pyogrio
+rasterio>=1.4
+shapely>=2.0
+pyproj
+numpy
+pandas
+matplotlib
