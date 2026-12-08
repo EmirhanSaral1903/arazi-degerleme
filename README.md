@@ -572,6 +572,7 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Arazi örtüsü | Tarla doğru görünüyor (OSM tarlalarının %81'i tarım), zeytinlik ve meyve bahçeleri yine "ağaç" (%63) | [docs/14](docs/14_izmir.md) |
 | Doğrulama | Konut 0,82, tarım 0,86. Fay ve taşkın ters: yapılaşma graben ovalarında | [docs/14](docs/14_izmir.md) |
 | GES | OSM'de 783 santral: ilk gerçek sınama. AUC 0,63, önceki illerin 0,83–0,89'u küçük örnekten | [docs/14](docs/14_izmir.md) |
+| Trafo merkezi | Tek başına arterden iyi (0,67 / 0,60), ama modeli yalnızca 0,63 → 0,65 iyileştiriyor. Eklenmedi | [docs/14](docs/14_izmir.md) |
 | Düzeltme | GES sorgusunda Overpass 413: sadeleştirilmiş il sınırı | `scripts/dogrulama.py` |
 | Testler | 2 yeni test, web paketi testi İzmir için de çalışıyor (toplam 83) | `tests/test_iller.py` |
 

@@ -88,7 +88,31 @@ artere yakınlık 0,61).
 Model "düz, güneye bakan, yola yakın açık arazi" arıyor. Gerçek santraller başka bir mantıkla yer seçmiş görünüyor:
 arazi fiyatı, trafo merkezine yakınlık (modelde yok, yalnızca yol var), lisans ve kamulaştırma. Önceki illerdeki
 yüksek AUC'ler (0,83–0,89) çok küçük örnekten geliyordu. İzmir sonucu daha güvenilir ve modelin GES senaryosunun
-zayıf olduğunu gösteriyor. İyileştirme için trafo merkezleri (OSM `power=substation`) kriter olarak eklenebilir.
+zayıf olduğunu gösteriyor.
+
+### Trafo merkezi denemesi: küçük kazanç, eklenmedi
+
+Santraller şebekeye yoldan değil trafo merkezinden bağlanıyor. OSM'de İzmir ve 20 km çevresinde 245 trafo merkezi
+var (102'si 154 kV, 15'i 400 kV, yarısının gerilimi yazılmamış). Hiçbiri bir GES poligonunun içinde değil, yani
+santralin kendi trafosu sonucu kopyalamıyor.
+
+| | AUC |
+|---|---|
+| Artere (otoyol, devlet yolu) yakınlık, tek başına | 0,60 |
+| Trafo merkezine yakınlık, tek başına (bütün trafolar) | 0,67 |
+| Trafo merkezine yakınlık, yalnızca iletim (≥154 kV) | 0,65 |
+| GES modeli, bugünkü hali | 0,628 |
+| GES modeli, arter yerine trafo (1–10 km) | 0,640 |
+| GES modeli, arter + trafo (2–15 km) | **0,649** |
+
+Santrallerin medyan trafo uzaklığı 5,6 km, diğer arazinin 7,4 km. Trafo arterden daha iyi bir gösterge, ama modeli
+yalnızca 0,02 iyileştiriyor. Dört ilin verisine yeni bir katman eklemeye değmedi.
+
+Santrallerin asıl ortak özelliği **arazi örtüsü**: GES piksellerinin %65'i çayır, %15'i çıplak arazi. Eğimleri
+diğer arazininkine yakın (medyan %15, diğerleri %18). Arazi örtüsü kriteri doğrulamada çıkarılıyor, çünkü WorldCover
+2021 santrallerin kurulduğu sonraki hali gösteriyor olabilir. Yani modelin sınanabilen kısmı (eğim, bakı, şebeke)
+santrallerin yerini zayıf açıklıyor. Gerisi muhtemelen modelde olmayan etkenler: arazi fiyatı, mülkiyet, lisans,
+şebeke kapasitesi.
 
 ## Düzeltme
 
@@ -103,6 +127,7 @@ büyüklüğü, fayın ters çalışması).
 
 ## Sıradaki
 
-- **GES'te trafo merkezi:** İzmir'in 783 santraliyle sınanabilir.
+- **GES:** Trafo merkezi denendi, küçük kazanç (yukarıda). Santrallerin kurulmadan önceki arazi örtüsü (ör.
+  WorldCover yerine 2015 öncesi bir arazi örtüsü haritası) arazi kriterini dürüstçe sınamayı sağlar.
 - **Zeytinlik:** Ağaç örtüsünden ayırmak için bir bahçe haritası.
 - **Yeni iller:** Akdeniz, İç Anadolu.
