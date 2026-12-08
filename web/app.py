@@ -265,6 +265,8 @@ for _k, (_eski, _yeni) in esik_farklari(IL).items():
 if IL_BILGI.model.get("agac_tarimi_en_yuksek"):
     _ayarlar.append(f"{IL_BILGI.model['agac_tarimi_en_yuksek']} m altındaki ağaç örtüsü orman değil, ağaç tarımı "
                     "(fındık, çay) sayılır")
+for _s, _t in IL_BILGI.model.get("egim_siniri", {}).items():
+    _ayarlar.append(f"{senaryolar(IL)[_s].baslik}: eğimi %{_t} üstündeki yer kısıtlı")
 if IL_BILGI.model.get("heyelan"):
     _ayarlar.append("Konutta heyelan duyarlılığı kriteri var (NASA, 1 km)")
 if _ayarlar:

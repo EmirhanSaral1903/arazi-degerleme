@@ -88,6 +88,7 @@ def test_trabzon_model_ayarlari():
     assert s["konut"].kriterler[0].fonksiyon(L)[0] == pytest.approx(2 / 3)       # [10, 40]: %20 → 0,67
     assert SENARYOLAR["konut"].kriterler[0].fonksiyon(L)[0] == pytest.approx(0.25)  # [5, 25]:  %20 → 0,25
     assert [k.ad for k in s["tarim"].kriterler] == [k.ad for k in SENARYOLAR["tarim"].kriterler]   # yalnız eşik
+    assert s["konut"].egim_siniri == 60 and s["tarim"].egim_siniri is None and SENARYOLAR["konut"].egim_siniri is None
     with pytest.raises(KeyError, match="Bilinmeyen eşik"):
         senaryolari_kur({"konut.egimm": [1, 2]})
 
@@ -125,6 +126,9 @@ def test_trabzon_tm39_ve_referans_noktalar():
     assert vadi.senaryolar["tarim"].sinif != "Kısıtlı"         # fındık bahçesi artık orman kısıtına girmiyor
     egim = next(x for x in vadi.senaryolar["konut"].kriterler if x.ad == "egim")
     assert egim.puan == 0 and egim.kayip > 25                  # [10, 40] eşiğinde bile dik
+    dik = nokta_sorgula(40.8131, 39.6104, il="trabzon")       # aynı vadide %71 eğim: konut için mutlak sınır %60
+    assert dik.senaryolar["konut"].sinif == "Kısıtlı" and "çok dik" in dik.senaryolar["konut"].kisit_nedeni
+    assert dik.senaryolar["tarim"].sinif != "Kısıtlı"          # sınır yalnızca konutta
 
 
 def test_trabzon_dogrulama():

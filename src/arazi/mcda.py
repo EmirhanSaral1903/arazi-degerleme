@@ -122,6 +122,7 @@ class Senaryo:
     aciklama: str = ""
     agirliklar: dict = field(default_factory=dict)
     tutarlilik: float = 0.0
+    egim_siniri: float | None = None          # % : bundan dik yer kısıtlı (yalnızca ayarı olan illerde)
 
 
 # WorldCover sınıfları: 10 ağaç, 20 çalı, 30 çayır, 40 tarım, 50 yapı, 60 çıplak, 80 su, 90 sulak alan.
@@ -152,10 +153,12 @@ VARSAYILAN_ESIKLER = {
 }
 
 
-def senaryolari_kur(esikler: dict | None = None, heyelan: bool = False) -> dict:
+def senaryolari_kur(esikler: dict | None = None, heyelan: bool = False, egim_siniri: dict | None = None) -> dict:
     """Üç senaryoyu verilen eşiklerle kurar ve AHP ağırlıklarını hesaplar.
 
     esikler: VARSAYILAN_ESIKLER'in üzerine yazılacak değerler. heyelan: konutta heyelan kriteri açılsın mı.
+    egim_siniri: {senaryo: %}: bundan dik yer kısıtlı. WLC telafi edicidir: Eğim kriteri sıfır olsa da diğer
+    kriterler puanı yukarı çekebilir. Mutlak sınır bunu önler.
     """
     e = VARSAYILAN_ESIKLER | {k: tuple(v) for k, v in (esikler or {}).items()}
     bilinmeyen = set(e) - set(VARSAYILAN_ESIKLER)
@@ -220,6 +223,10 @@ def senaryolari_kur(esikler: dict | None = None, heyelan: bool = False) -> dict:
             kisit=lambda L: (L["kisit"] > 0) | np.isin(L["arazi"], [10, 50]),  # + orman, yapı
         ),
     }
+    for ad, sinir in (egim_siniri or {}).items():
+        sen = senaryolar[ad]
+        sen.egim_siniri = float(sinir)
+        sen.kisit = lambda L, k=sen.kisit, t=float(sinir): k(L) | (L["egim"] > t)
     for sen in senaryolar.values():
         agirliklari_hesapla(sen)
     return senaryolar
@@ -275,9 +282,9 @@ SENARYOLAR = senaryolari_kur()
 def senaryolar(il: str | None = None) -> dict:
     """İlin senaryoları: iller.toml'da [<il>.model] eşik ya da ek kriter tanımlıyorsa onlarla, yoksa SENARYOLAR."""
     m = _model(il)
-    if not (m.get("esikler") or m.get("heyelan")):
+    if not (m.get("esikler") or m.get("heyelan") or m.get("egim_siniri")):
         return SENARYOLAR
-    return senaryolari_kur(m.get("esikler"), heyelan=bool(m.get("heyelan")))
+    return senaryolari_kur(m.get("esikler"), heyelan=bool(m.get("heyelan")), egim_siniri=m.get("egim_siniri"))
 
 
 def esik_farklari(il: str | None = None) -> dict:

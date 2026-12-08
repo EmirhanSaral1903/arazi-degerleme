@@ -17,6 +17,7 @@
 #                           fındık, çay, meyve bahçeleri. Orman kısıtına girmez, tarımda yüksek puan alır.
 #                           Veri hazırlamada uygulanır (il_hazirla.py <il> --yeniden risk).
 #   heyelan               : true ise NASA küresel heyelan duyarlılık haritası konut senaryosuna kriter olarak girer
+#   egim_siniri           : { senaryo = % }: bundan dik yer o senaryoda kısıtlı (ör. konut = 60)
 
 [kocaeli]
 ad = "Kocaeli"
@@ -42,4 +43,5 @@ ornek = [40.9550, 39.8600]   # Yomra kıyısı
 [trabzon.model]
 agac_tarimi_en_yuksek = 800  # OSM'deki tarım alanlarında kalan ağaç örtüsünün %95'i bunun altında
 heyelan = true
+egim_siniri = { konut = 60 }  # yapılaşmış alanın %99'u %58'den düz. (Kocaeli, Sakarya: ~%0)
 esikler = { "konut.egim" = [10, 40], "tarim.egim" = [15, 50] }   # Marmara: konut [5, 25], tarım [8, 25]

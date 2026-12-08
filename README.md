@@ -552,6 +552,7 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Altyapı | `iller.toml`'da `[<il>.model]`: eşikler, ek kriterler. `senaryolar(il)`, `katmanlar(il)`. Ayarı olmayan il varsayılan modeli kullanır | `src/arazi/mcda.py` |
 | Eğim | Trabzon'da konut %10–40 (Marmara %5–25), tarım %15–50 (%8–25). Yapılaşmış alanın eğim dağılımından | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | Ağaç tarımı | 800 m altındaki ağaç örtüsü fındık/çay sayılıyor (kod 41, ilin %34'ü). Tarımda kısıtlı alan %73 → %39 | `src/arazi/hazirlik.py` |
+| Eğim sınırı | Konutta %60'tan dik yer kısıtlı (yapıların %99'u %58'den düz). WLC telafi edici: dik yamaç diğer kriterlerle orta puan alıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | Heyelan | NASA LHASA (1 km) konutta önem 7 ile. Düz yerde etkisiz: 1 km'lik hücre yamacı düz kıyıya taşıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | Doğrulama | Tarım AUC 0,92 → 0,55: Hedefte artık fındık var, model onu çayırdan ayıramıyor (daha dürüst sonuç) | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | Testler | 2 yeni test (toplam 80) | `tests/test_iller.py` |

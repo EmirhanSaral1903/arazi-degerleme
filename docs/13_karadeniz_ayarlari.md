@@ -14,6 +14,7 @@ piksel piksel aynı olduğu testlerde sınanıyor.
 [trabzon.model]
 agac_tarimi_en_yuksek = 800  # bu yüksekliğin altındaki ağaç örtüsü "ağaç tarımı" (fındık, çay)
 heyelan = true               # konutta heyelan duyarlılığı kriteri
+egim_siniri = { konut = 60 }  # konutta %60'tan dik yer kısıtlı (Aşama 13b)
 esikler = { "konut.egim" = [10, 40], "tarim.egim" = [15, 50] }   # Marmara: konut [5, 25], tarım [8, 25]
 ```
 
@@ -99,11 +100,11 @@ alıyor. Kabul edildi, çünkü heyelan eğimden fazlasını taşıyor (litoloji
 
 | | Aşama 12 | Aşama 13 |
 |---|---|---|
-| Konut kısıtlı alan | %72 | %38 |
-| Konut: kısıtsız alanda ≥60 puan | %16 | %28 |
+| Konut kısıtlı alan | %72 | %49 (eğim sınırı olmadan %38) |
+| Konut: kısıtsız alanda ≥60 puan | %16 | %34 |
 | Tarım kısıtlı alan | %73 | %39 |
 | Tarım: kısıtsız alanda ≥60 puan | %17 | **%77** |
-| Konut doğrulama AUC | 0,96 | 0,96 |
+| Konut doğrulama AUC | 0,96 | 0,96 (kısıtlar doğrulamaya girmiyor) |
 | Konut, doğal kriterlerle AUC | 0,83 | 0,87 |
 | Tarım doğrulama AUC | 0,92 (yanıltıcı) | **0,55** |
 | Tarım doğrulamasında hedef | 7.669 piksel (WorldCover tarım) | 1,77 milyon piksel (tarım + ağaç tarımı) |
@@ -113,6 +114,7 @@ alıyor. Kabul edildi, çünkü heyelan eğimden fazlasını taşıyor (litoloji
 | Yomra kıyısı | 95 | Kısıtlı (yapı) | eğim %4, LHASA 4,8 ama düz |
 | Tonya ilçe merkezi | 88 | Kısıtlı (yapı) | eğim %11 |
 | Maçka vadisi | 60 | 66 | eğim %57, ağaç tarımı. Aşama 12'de iki senaryoda da kısıtlıydı |
+| Maçka, aynı vadide yamaç (40,813 K, 39,610 D) | Kısıtlı (çok dik) | 66 | eğim %71 |
 
 ### Tarım doğrulaması düştü: bu iyi bir haber
 
@@ -129,19 +131,33 @@ ceza değil, belki kısmen tercih olarak gören) ileride düşünülebilir.
 
 Maçka vadisinde eğim %57, yeni eşikte bile eğim kriteri sıfır (−29 puan). Konut puanı yine de 60, çünkü diğer
 kriterler (fay uzak, yol yakın) telafi ediyor. Aşama 12'de burası orman kısıtıyla kapanıyordu. Ağırlıklı doğrusal
-kombinasyon (WLC) telafi edicidir: Bir kriterin sıfır olması yeri dışlamaz. Mutlak bir eğim sınırı (ör. konutta
-%60 üstü kısıt) eklenebilir. Bu bir değer yargısı, şimdilik eklenmedi.
+kombinasyon (WLC) telafi edicidir: Bir kriterin sıfır olması yeri dışlamaz.
+
+**Çözüm: mutlak eğim sınırı** (`egim_siniri = { konut = 60 }`). Konutta eğimi %60'tan fazla olan yer kısıtlı.
+Sınır yapılaşmış alanın eğiminden seçildi:
+
+| | Yapılaşmış alanda eğim p95 / p99 | Yapıların %60'tan dik olanı | İlin %60'tan dik olanı |
+|---|---|---|---|
+| Kocaeli | %24 / %36 | %0 | %1,8 |
+| Sakarya | %18 / %29 | %0 | %3,8 |
+| Trabzon | %41 / %58 | %0,7 | %26,7 |
+
+Trabzon'da yapıların %99'u sınırın altında kalıyor, ilin dörtte biri konuta kapanıyor. Maçka'daki %57'lik nokta
+sınırın hemen altında, puanı değişmedi. Aynı vadide %71'lik yamaç artık "Kısıtlı: çok dik (eğim sınırı %60)".
+Sınır yalnızca konutta. Tarımda fındık zaten dik yamaçta, GES'te eğim %25'te sıfır.
+
+Kocaeli ve Sakarya'ya eklenmedi: Orada bu eğimde yapı yok, zaten eğim kriteri %25'te sıfır. Eklense harita çok az
+değişirdi, ama "ayarı olmayan il varsayılan modeli kullanır" ilkesi bozulmasın diye ile özgü bırakıldı.
 
 ## Testler
 
 `tests/test_iller.py`'ye 2 yeni test, 2 test güncellendi (toplam 80): Ayarı olmayan illerin varsayılan modeli
 kullanması, Trabzon'un ayarları (kriter sırası, eşiğin etkisi, yanlış eşik adında hata), Yomra'da düz yerde heyelan
-cezası olmaması, Maçka'nın ağaç tarımı sayılması, yeni tarım doğrulamasının yapısı. Web paketinin tamlık testi artık
+cezası olmaması, %71'lik yamacın konutta eğim sınırıyla kısıtlanması, Maçka'nın ağaç tarımı sayılması, yeni tarım doğrulamasının yapısı. Web paketinin tamlık testi artık
 ilin kendi katman ve senaryo listesini kullanıyor.
 
 ## Sıradaki
 
-- **Mutlak eğim sınırı:** Konutta çok dik yamaçlar telafiyle orta puan almasın (değer yargısı).
 - **Fındık senaryosu:** Tarımın "düz yer" varsayımı fındığa uymuyor.
 - **Taşkın:** Karadeniz'in sık dere ağında HAND eşikleri neredeyse her vadi tabanını işaretliyor (Aşama 12, bulgu 3).
 - **Yeni iller:** Ege, Akdeniz, İç Anadolu.

@@ -129,6 +129,8 @@ def _kisit_nedeni(senaryo: Senaryo, L: dict) -> str | None:
     kisit, arazi = int(L["kisit"][0]), int(L["arazi"][0]) if not np.isnan(L["arazi"][0]) else 0
     if kisit in KISIT_ADLARI:
         return KISIT_ADLARI[kisit]
+    if senaryo.egim_siniri is not None and float(np.nanmean(L["egim"])) > senaryo.egim_siniri:
+        return f"çok dik (eğim sınırı %{senaryo.egim_siniri:.0f})"
     if arazi == 10:
         return "orman alanı"
     if arazi == 50:
