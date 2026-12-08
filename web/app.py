@@ -45,8 +45,8 @@ from PIL import Image  # noqa: E402
 
 from arazi.config import web_dizini  # noqa: E402
 from arazi.iller import il_bilgisi, iller  # noqa: E402
-from arazi.mcda import (KATMANLAR, SENARYOLAR, VERI_ANAHTARI, kararlilik_haritasi, katman_yolu,  # noqa: E402
-                        onemlerden_agirliklar, uygunluk, veri_agirliklari)
+from arazi.mcda import (VERI_ANAHTARI, esik_farklari, kararlilik_haritasi, katman_yolu, katmanlar,  # noqa: E402
+                        onemlerden_agirliklar, senaryolar, uygunluk, veri_agirliklari)
 from arazi.pdf_rapor import pdf_rapor  # noqa: E402
 from arazi.raster import oku  # noqa: E402
 from arazi.sorgu import (KapsamDisi, alan_sorgula, csv_tablosu, kararlilik, kriter_tablosu,  # noqa: E402
@@ -97,22 +97,22 @@ def ilce_geojson(il: str) -> str:
 @st.cache_resource(show_spinner="Harita katmanları yükleniyor (ilk seferde ~10 sn)...", max_entries=3)
 def web_katmanlari(il: str) -> dict:
     """13 katmanın web ızgarasındaki (EPSG:3857, 80 m) hali. Özel ağırlıklı harita bunlardan anlık hesaplanır."""
-    return {ad: webe_tasi(*oku(katman_yolu(ad, il))) for ad in KATMANLAR}
+    return {ad: webe_tasi(*oku(katman_yolu(ad, il))) for ad in katmanlar(il)}
 
 
 def _agirlik(il: str, senaryo: str, onemler_json: str) -> dict:
-    return onemlerden_agirliklar(SENARYOLAR[senaryo], json.loads(onemler_json), il)[0]
+    return onemlerden_agirliklar(senaryolar(il)[senaryo], json.loads(onemler_json), il)[0]
 
 
 @st.cache_data(max_entries=20, show_spinner="Harita yeni ağırlıklarla hesaplanıyor...")
 def ozel_png_data_url(il: str, senaryo: str, onemler_json: str) -> str:
-    puan = uygunluk(SENARYOLAR[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json))
+    puan = uygunluk(senaryolar(il)[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json))
     return "data:image/png;base64," + base64.b64encode(png_bayt(puan)).decode()
 
 
 @st.cache_data(max_entries=20, show_spinner="Kararlılık haritası yeni ağırlıklarla hesaplanıyor (200 deneme)...")
 def ozel_kararlilik_data_url(il: str, senaryo: str, onemler_json: str) -> str:
-    oran = kararlilik_haritasi(SENARYOLAR[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json))
+    oran = kararlilik_haritasi(senaryolar(il)[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json))
     return "data:image/png;base64," + base64.b64encode(png_bayt(oran, kararlilik=True)).decode()
 
 
@@ -128,14 +128,14 @@ def harita_rgba(il: str, senaryo: str, onemler_json: str) -> np.ndarray:
     """Uygunluk katmanı RGBA dizisi: varsayılan ağırlıkta hazır PNG, özel ağırlıkta anlık hesap."""
     if not json.loads(onemler_json):
         return np.array(Image.open(web_dizini(il) / "katmanlar" / f"uygunluk_{senaryo}.png"))
-    return renklendir(uygunluk(SENARYOLAR[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json)))
+    return renklendir(uygunluk(senaryolar(il)[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json)))
 
 
 @st.cache_data(max_entries=20, show_spinner="PDF hazırlanıyor...")
 def pdf_bayt(il: str, secim: tuple, ozel_json: str) -> bytes:
     sonuc = hesapla(secim, ozel_json, il)
     ozel = json.loads(ozel_json)
-    rgba = {ad: harita_rgba(il, ad, json.dumps(ozel.get(ad, {}), sort_keys=True)) for ad in SENARYOLAR}
+    rgba = {ad: harita_rgba(il, ad, json.dumps(ozel.get(ad, {}), sort_keys=True)) for ad in senaryolar(il)}
     tr, _, _ = web_donusumu(il)
     return pdf_rapor(sonuc, secim, rgba, tr, ilceler_gdf(il, "EPSG:3857"), [ozel_etiket(a, ozel) for a in ozel])
 
@@ -152,7 +152,7 @@ def ilce_izgarasi(il: str):
 
 @st.cache_data(max_entries=6, show_spinner="Puan haritası hesaplanıyor...")
 def puan_izgarasi(il: str, senaryo: str, onemler_json: str) -> np.ndarray:
-    return uygunluk(SENARYOLAR[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json))
+    return uygunluk(senaryolar(il)[senaryo], web_katmanlari(il), _agirlik(il, senaryo, onemler_json))
 
 
 @st.cache_data(max_entries=30, show_spinner="En uygun alanlar aranıyor...")
@@ -175,7 +175,7 @@ def dogrulama_bilgisi(il: str) -> dict:
 
 def _agirliklar(ozel_json: str, il: str) -> dict:
     """{senaryo: {kriter: önem}} JSON'u → {senaryo: {kriter: ağırlık}}."""
-    return {ad: onemlerden_agirliklar(SENARYOLAR[ad], o, il)[0] for ad, o in json.loads(ozel_json).items()}
+    return {ad: onemlerden_agirliklar(senaryolar(il)[ad], o, il)[0] for ad, o in json.loads(ozel_json).items()}
 
 
 @st.cache_data(show_spinner=False)
@@ -223,12 +223,12 @@ UZMAN, VERI = "Uzman (AHP)", "Veriden öğrenilen"
 
 
 def ozel_etiket(senaryo: str, onemler: dict) -> str:
-    return SENARYOLAR[senaryo].baslik + (" (veriden öğrenilen)" if onemler[senaryo].get(VERI_ANAHTARI) else "")
+    return senaryolar(st.session_state.get("il"))[senaryo].baslik + (" (veriden öğrenilen)" if onemler[senaryo].get(VERI_ANAHTARI) else "")
 
 
 def varsayilana_don(senaryo: str):
     st.session_state["onemler"].pop(senaryo, None)
-    for k in SENARYOLAR[senaryo].kriterler:   # silmek yetmiyor, form içindeki kaydırıcı eski değerini gösteriyor
+    for k in senaryolar(st.session_state.get("il"))[senaryo].kriterler:   # silmek yetmiyor, form içindeki kaydırıcı eski değerini gösteriyor
         st.session_state[f"onem_{senaryo}_{k.ad}"] = k.onem
     st.session_state[f"kaynak_{senaryo}"] = UZMAN
 
@@ -252,9 +252,24 @@ st.sidebar.title("🗺️ Arazi Uygunluk")
 _iller = mevcut_iller()
 IL = st.sidebar.selectbox("İl", _iller, key="il", on_change=il_degisti,
                           format_func=lambda k: f"{il_bilgisi(k).ad} ({il_bilgisi(k).bolge})",
-                          help="Model her ilde aynı: aynı kriterler, aynı uzman ağırlıkları. Veri ilin kendi verisi.")
+                          help="Model her ilde aynı kriterler ve uzman ağırlıklarıyla başlar. Bazı illerde coğrafyaya "
+                               "göre ayarlar var (ör. Karadeniz'de eğim eşikleri, fındık bahçeleri, heyelan).")
 IL_BILGI = il_bilgisi(IL)
 st.sidebar.caption(f"{len(_iller)} il · açık veri · CBS öğrenme projesi")
+_ayarlar = []
+_ESIK_ADLARI = {"konut.egim": "Konutta eğim", "tarim.egim": "Tarımda eğim", "ges.egim": "GES'te eğim"}
+for _k, (_eski, _yeni) in esik_farklari(IL).items():
+    _birim = "%" if _k.endswith("egim") else ""
+    _ayarlar.append(f"{_ESIK_ADLARI.get(_k, _k)}: {_birim}{_yeni[0]} ve altı tam puan, {_birim}{_yeni[1]} ve üstü sıfır "
+                    f"(varsayılan {_birim}{_eski[0]} / {_birim}{_eski[1]})")
+if IL_BILGI.model.get("agac_tarimi_en_yuksek"):
+    _ayarlar.append(f"{IL_BILGI.model['agac_tarimi_en_yuksek']} m altındaki ağaç örtüsü orman değil, ağaç tarımı "
+                    "(fındık, çay) sayılır")
+if IL_BILGI.model.get("heyelan"):
+    _ayarlar.append("Konutta heyelan duyarlılığı kriteri var (NASA, 1 km)")
+if _ayarlar:
+    with st.sidebar.expander(f"🏔️ {IL_BILGI.ad} için model ayarları"):
+        st.markdown("\n".join(f"- {a}" for a in _ayarlar))
 
 bilgi = katman_bilgisi(IL)
 senaryo = st.sidebar.radio("Haritada gösterilen senaryo", list(bilgi), format_func=lambda k: bilgi[k]["baslik"])
@@ -268,7 +283,7 @@ saydamlik = st.sidebar.slider("Katman saydamlığı", 0.0, 1.0, 0.75, 0.05)
 
 # --- Ağırlıklar: "Faya daha az önem versem ne olurdu?" ---
 ONEMLER = st.session_state.setdefault("onemler", {})   # {senaryo: {kriter: önem 1–9}}, sadece değiştirilenler
-sen = SENARYOLAR[senaryo]
+sen = senaryolar(IL)[senaryo]
 varsayilan = {k.ad: k.onem for k in sen.kriterler}
 veri_secili = bool(ONEMLER.get(senaryo, {}).get(VERI_ANAHTARI))
 with st.sidebar.expander(f"⚖️ Ağırlıkları değiştir ({sen.baslik})", expanded=senaryo in ONEMLER):
@@ -597,7 +612,7 @@ def karsilastirma_sekmesi():
             renk.setdefault(et, {})[s.baslik] = f"background-color: {SINIF_RENK.get(s.sinif, '#fff')}; color: #222"
     ozet = pd.DataFrame(hucre)
     st.dataframe(ozet.style.apply(lambda sutun: [renk[sutun.name][i] for i in sutun.index]), use_container_width=True)
-    for s_ad, s in SENARYOLAR.items():
+    for s_ad, s in senaryolar(IL).items():
         puanlar = {et: sonuc.senaryolar[s_ad].puan for et, sonuc in sonuclar.items()
                    if sonuc.senaryolar[s_ad].sinif != "Kısıtlı"}
         if puanlar:
@@ -608,8 +623,8 @@ def karsilastirma_sekmesi():
 
     # Kriter karşılaştırması
     st.markdown("##### Kriterler")
-    ad = st.selectbox("Senaryo", list(SENARYOLAR), index=list(SENARYOLAR).index(senaryo),
-                      format_func=lambda a: SENARYOLAR[a].baslik, key="kars_senaryo")
+    ad = st.selectbox("Senaryo", list(senaryolar(IL)), index=list(senaryolar(IL)).index(senaryo),
+                      format_func=lambda a: senaryolar(IL)[a].baslik, key="kars_senaryo")
     kriter_puan = pd.DataFrame({et: {k.etiket: k.puan for k in sonuc.senaryolar[ad].kriterler}
                                 for et, sonuc in sonuclar.items()})
     st.caption("Kriter puanı (0 = en kötü, 1 = ideal)")
@@ -649,7 +664,7 @@ def bulunanlari_temizle():
 
 
 def alan_bul_sekmesi():
-    st.markdown(f"**{SENARYOLAR[senaryo].baslik}** için puanı yüksek, yeterince büyük ve toplu alanları bulur. "
+    st.markdown(f"**{senaryolar(IL)[senaryo].baslik}** için puanı yüksek, yeterince büyük ve toplu alanları bulur. "
                 "Senaryoyu kenar çubuğundan değiştir.")
     ilceler = ilce_izgarasi(IL)[2]
     with st.form("alan_bul"):
@@ -678,7 +693,7 @@ def alan_bul_sekmesi():
         st.caption("Sonuçlar haritada turuncu, sıra numarasıyla çizilir. Bir alanın 📋 düğmesi o alanın parsel "
                    "raporunu açar.")
         return
-    baslik = SENARYOLAR[b["senaryo"]].baslik
+    baslik = senaryolar(IL)[b["senaryo"]].baslik
     if not b["alanlar"]:
         st.warning(f"{b['ilce']} içinde {baslik} puanı her yerinde ≥ {b['esik']} olan, en az {b['min_ha']} ha'lık toplu "
                    "bir alan yok. Eşiği düşür veya en küçük alanı küçült.")
@@ -723,7 +738,7 @@ def uzman_mi_veri_mi(ad: str, r: dict):
     """Doğrulama sekmesi: veriden öğrenilen ağırlıklar uzman (AHP) ağırlıklarıyla karşılaştırılıyor."""
     import altair as alt
     o = r["ogrenme"]
-    etiket = {k.ad: k.etiket for k in SENARYOLAR[ad].kriterler}
+    etiket = {k.ad: k.etiket for k in senaryolar(IL)[ad].kriterler}
     st.divider()
     st.markdown("#### 🧠 Uzman mı, veri mi?")
     st.markdown(f"Ağırlıkları uzman görüşü yerine **veriden** öğrensek ne olur? Yukarıdaki {r['hedef_adi']} verisine "
@@ -821,7 +836,7 @@ def dogrulama_sekmesi():
         return
     st.markdown("Ağırlıklar uzman görüşü. Sonucun gerçekle ne kadar örtüştüğünü görmek için model, "
                 "**modele girmemiş gerçek verilerle** karşılaştırıldı.")
-    eksik = [SENARYOLAR[a].baslik for a in SENARYOLAR if a not in bilgi_d]
+    eksik = [senaryolar(IL)[a].baslik for a in senaryolar(IL) if a not in bilgi_d]
     if eksik:
         st.caption(f"{', '.join(eksik)}: bu ilde doğrulama için yeterli örnek yok (ör. OSM'de kayıtlı santral "
                    "yok ya da çok az).")
@@ -887,7 +902,7 @@ def dogrulama_sekmesi():
         tooltip=["Sınıf", "Seri", alt.Tooltip("%", format=".1f")]).properties(height=240), use_container_width=True)
 
     st.markdown("###### Her kriter tek başına (AUC)")
-    etiket = {k.ad: k.etiket for k in SENARYOLAR[ad].kriterler}
+    etiket = {k.ad: k.etiket for k in senaryolar(IL)[ad].kriterler}
     kriter = pd.DataFrame([{"Kriter": etiket[k], "AUC": v, "Yön": "ters" if v < 0.5 else "doğru"}
                            for k, v in r["kriter_auc"].items()])
     cubuk = alt.Chart(kriter).mark_bar().encode(

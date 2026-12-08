@@ -3,7 +3,7 @@
     from arazi.iller import il_bilgisi
     il_bilgisi("kocaeli").crs   # 'EPSG:5254'
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 
@@ -26,6 +26,7 @@ class Il:
     bolge: str    # "Marmara"
     crs: str      # "EPSG:5254"
     ornek: tuple[float, float] | None = None   # arayüzdeki koordinat formunun ilk değeri (enlem, boylam)
+    model: dict = field(default_factory=dict, compare=False)   # ile özgü model ayarları ([<il>.model], bkz. iller.toml)
 
 
 @cache

@@ -22,12 +22,14 @@ from shapely.geometry import Point, mapping
 
 from arazi.config import IL, metrik_crs, veri_dizini
 from arazi.iller import il_bilgisi
-from arazi.mcda import (KATMANLAR, SENARYOLAR, SINIF_ADLARI, SINIF_SINIRLARI, Senaryo,
-                        katman_yolu, kriter_puanlari, puan_ornekleri, sinif_adi, sinif_kodu, uygunluk)
+from arazi.mcda import (SINIF_ADLARI, SINIF_SINIRLARI, Senaryo, katman_yolu, katmanlar,
+                        senaryolar, kriter_puanlari, puan_ornekleri, sinif_adi, sinif_kodu, uygunluk)
 
 ARAZI_ADLARI = {10: "orman", 20: "çalılık", 30: "çayır/mera", 40: "tarım arazisi", 50: "yapılaşmış alan",
-                60: "çıplak arazi", 80: "su yüzeyi", 90: "sulak alan"}
+                60: "çıplak arazi", 80: "su yüzeyi", 90: "sulak alan",
+                41: "ağaç tarımı (fındık, çay)"}
 KISIT_ADLARI = {1: "su yüzeyi", 2: "korunan alan (tabiat parkı vb.)", 3: "kıyı şeridi (Kıyı Kanunu, 50 m)"}
+HEYELAN_ADLARI = {1: "çok düşük", 2: "düşük", 3: "orta", 4: "yüksek", 5: "çok yüksek"}   # NASA LHASA
 YONLER = ["kuzey", "kuzeydoğu", "doğu", "güneydoğu", "güney", "güneybatı", "batı", "kuzeybatı"]
 
 
@@ -58,7 +60,7 @@ def _ilce_bul(geom_tm30, il: str) -> str | None:
 def _nokta_oku(x: float, y: float, il: str) -> dict:
     """Bütün katmanlardan tek pikselin değeri (1 elemanlı diziler)."""
     L = {}
-    for ad in KATMANLAR:
+    for ad in katmanlar(il):
         with rasterio.open(katman_yolu(ad, il)) as src:
             deger = next(src.sample([(x, y)], masked=True))
             L[ad] = np.array([np.nan if np.ma.is_masked(deger[0]) else float(deger[0])], dtype="float32")
@@ -68,7 +70,7 @@ def _nokta_oku(x: float, y: float, il: str) -> dict:
 def _alan_oku(geom_tm30, il: str) -> dict:
     """Bütün katmanlardan poligonun kapsadığı pencere (poligon dışı NaN)."""
     L = {}
-    for ad in KATMANLAR:
+    for ad in katmanlar(il):
         with rasterio.open(katman_yolu(ad, il)) as src:
             veri, _ = raster_mask(src, [mapping(geom_tm30)], crop=True, filled=False, all_touched=True)
             L[ad] = veri[0].astype("float32").filled(np.nan)
@@ -104,6 +106,9 @@ def ham_aciklama(kriter_ad: str, L: dict) -> str:
         if np.all(np.isnan(yon_kodu)):
             return "düz"
         return _baskin_siniflar(yon_kodu, dict(enumerate(YONLER)), n=1) + " yöne bakıyor"
+    if kriter_ad == "heyelan":   # yalnızca heyelan kriteri açık illerde katmanı var
+        duz = ", düz yerde etkisiz" if v["egim"] < 5 else ""   # 1 km'lik harita yamacı düz kıyıya taşıyabiliyor
+        return f"heyelan duyarlılığı {HEYELAN_ADLARI.get(round(v['heyelan']), '?')} ({v['heyelan']:.1f}/5{duz})"
     return {
         "egim": f"eğim %{v['egim']:.0f}",
         "fay": f"diri faya {v['fay'] / 1000:.1f} km",
@@ -252,7 +257,7 @@ def nokta_sorgula(enlem: float, boylam: float, agirliklar: dict | None = None, i
     if np.isnan(L["egim"][0]):
         raise KapsamDisi(f"({enlem:.5f}, {boylam:.5f}) {il_bilgisi(il).ad} kara alanının dışında.")
     return Sonuc("nokta", _ilce_bul(Point(x, y), il), None,
-                 {ad: _senaryo_degerlendir(s, L, False, agirliklar.get(ad)) for ad, s in SENARYOLAR.items()}, il)
+                 {ad: _senaryo_degerlendir(s, L, False, agirliklar.get(ad)) for ad, s in senaryolar(il).items()}, il)
 
 
 def alan_sorgula(geometri, crs: str = "EPSG:4326", agirliklar: dict | None = None, il: str | None = None) -> Sonuc:
@@ -270,7 +275,7 @@ def alan_sorgula(geometri, crs: str = "EPSG:4326", agirliklar: dict | None = Non
     if not np.any(~np.isnan(L["egim"])):
         raise KapsamDisi(f"Alan {il_bilgisi(il).ad} kara alanının dışında.")
     return Sonuc("alan", _ilce_bul(geometri, il), geometri.area,
-                 {ad: _senaryo_degerlendir(s, L, True, agirliklar.get(ad)) for ad, s in SENARYOLAR.items()}, il)
+                 {ad: _senaryo_degerlendir(s, L, True, agirliklar.get(ad)) for ad, s in senaryolar(il).items()}, il)
 
 
 def rapor(sonuc: Sonuc) -> str:

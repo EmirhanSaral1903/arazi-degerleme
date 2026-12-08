@@ -9,7 +9,7 @@ from shapely.geometry import LineString
 from arazi.config import web_dizini
 from arazi.hazirlik import UZAK, _mesafe, wc_paftalari
 from arazi.iller import il_bilgisi, iller, tm_dilimi
-from arazi.mcda import KATMANLAR, SENARYOLAR, veri_agirliklari
+from arazi.mcda import SENARYOLAR, katmanlar, senaryolar, senaryolari_kur, veri_agirliklari
 
 
 def test_tm_dilimi():
@@ -31,16 +31,16 @@ def test_iller_toml_tutarli():
 
 @pytest.mark.parametrize("kod", [k for k in iller() if (web_dizini(k) / "katmanlar" / "katmanlar.json").exists()])
 def test_web_paketi_tam(kod):
-    """Web paketi hazır her ilde 13 katman, ilçe sınırları ve 3 senaryonun harita katmanları var."""
+    """Web paketi hazır her ilde modelin katmanları (13 + ile özgü), ilçe sınırları ve 3 senaryonun haritaları var."""
     veri, katman = web_dizini(kod) / "veri", web_dizini(kod) / "katmanlar"
-    assert all((veri / dosya).exists() for dosya in KATMANLAR.values())
+    assert all((veri / dosya).exists() for dosya in katmanlar(kod).values())
     assert (veri / "vektor.gpkg").exists()
     bilgi = json.loads((katman / "katmanlar.json").read_text(encoding="utf-8"))
-    assert set(bilgi) == set(SENARYOLAR)
+    assert set(bilgi) == set(senaryolar(kod))
     for b in bilgi.values():
         assert (katman / b["dosya"]).exists() and (katman / b["kararlilik_dosya"]).exists()
     for ad, w in veri_agirliklari(kod).items():          # varsa öğrenilen ağırlıklar
-        assert set(w) == {k.ad for k in SENARYOLAR[ad].kriterler} and sum(w.values()) == pytest.approx(1)
+        assert set(w) == {k.ad for k in senaryolar(kod)[ad].kriterler} and sum(w.values()) == pytest.approx(1)
 
 
 def test_sorgu_il_adini_kullanir():
@@ -73,6 +73,25 @@ def test_mesafe_hedef_yoksa_uzak_ve_kara_disi_nan():
     assert np.isnan(m[0, 0]) and np.all(m[kara] == UZAK)
 
 
+# --- İle özgü model ayarları ------------------------------------------------------------
+def test_ayarsiz_il_varsayilan_modeli_kullanir():
+    assert senaryolar("kocaeli") is SENARYOLAR and senaryolar("sakarya") is SENARYOLAR
+    assert set(katmanlar("kocaeli")) == set(katmanlar("sakarya")) and "heyelan" not in katmanlar("kocaeli")
+
+
+def test_trabzon_model_ayarlari():
+    s = senaryolar("trabzon")
+    assert "heyelan" in katmanlar("trabzon")
+    assert [k.ad for k in s["konut"].kriterler][:4] == ["egim", "fay", "taskin", "heyelan"]
+    assert s["konut"].tutarlilik < 0.1 and sum(s["konut"].agirliklar.values()) == pytest.approx(1)
+    L = {"egim": np.array([20.0])}
+    assert s["konut"].kriterler[0].fonksiyon(L)[0] == pytest.approx(2 / 3)       # [10, 40]: %20 → 0,67
+    assert SENARYOLAR["konut"].kriterler[0].fonksiyon(L)[0] == pytest.approx(0.25)  # [5, 25]:  %20 → 0,25
+    assert [k.ad for k in s["tarim"].kriterler] == [k.ad for k in SENARYOLAR["tarim"].kriterler]   # yalnız eşik
+    with pytest.raises(KeyError, match="Bilinmeyen eşik"):
+        senaryolari_kur({"konut.egimm": [1, 2]})
+
+
 # --- Sakarya -----------------------------------------------------------------------------
 def test_sakarya_referans_noktalar():
     from arazi.sorgu import nokta_sorgula
@@ -97,13 +116,22 @@ def test_trabzon_tm39_ve_referans_noktalar():
     from arazi.sorgu import nokta_sorgula
     assert il_bilgisi("trabzon").crs == "EPSG:5257"            # TM39: Marmara illerinden farklı dilim
     kiyi = nokta_sorgula(40.955, 39.860, il="trabzon")         # Yomra kıyısı: düz, yapılaşmış
-    assert kiyi.ilce == "Yomra" and kiyi.senaryolar["konut"].puan == pytest.approx(94, abs=1)
-    vadi = nokta_sorgula(40.815, 39.612, il="trabzon")         # Maçka vadisi: %57 eğim, orman
-    assert vadi.senaryolar["konut"].sinif == "Kısıtlı"
+    assert kiyi.ilce == "Yomra" and kiyi.senaryolar["konut"].puan == pytest.approx(95, abs=1)
+    # LHASA bu hücrede "çok yüksek" (1 km'lik hücre arkadaki yamacı da kapsıyor), ama düz yerde heyelan cezası yok
+    h = next(x for x in kiyi.senaryolar["konut"].kriterler if x.ad == "heyelan")
+    assert h.puan == pytest.approx(1) and "düz yerde etkisiz" in h.ham
+    vadi = nokta_sorgula(40.815, 39.612, il="trabzon")         # Maçka vadisi: %57 eğim, alçakta ağaç örtüsü
+    assert "ağaç tarımı" in next(x.ham for x in vadi.senaryolar["tarim"].kriterler if x.ad == "arazi")
+    assert vadi.senaryolar["tarim"].sinif != "Kısıtlı"         # fındık bahçesi artık orman kısıtına girmiyor
+    egim = next(x for x in vadi.senaryolar["konut"].kriterler if x.ad == "egim")
+    assert egim.puan == 0 and egim.kayip > 25                  # [10, 40] eşiğinde bile dik
 
 
 def test_trabzon_dogrulama():
     r = json.loads((web_dizini("trabzon") / "katmanlar" / "dogrulama.json").read_text(encoding="utf-8"))
     assert set(r) == {"konut", "tarim", "ges"}
     assert r["konut"]["auc"] > 0.9                             # yapılaşma dar, düz kıyı şeridinde
-    assert r["tarim"]["n_hedef"] < 20_000                      # WorldCover'da tarım arazisi ilin ~%0,1'i (fındık = ağaç)
+    # Aşama 12'de hedef WorldCover tarım arazisiydi (7.669 piksel, ilin %0,1'i). Ağaç tarımı (41) eklenince
+    # fındık bahçeleri de hedefte: hedef ~230 kat büyüdü, AUC 0,92'den ~0,55'e düştü (asıl zor soru artık içeride)
+    assert r["tarim"]["n_hedef"] > 1_000_000 and r["tarim"]["auc"] < 0.7
+    assert 0.55 < r["konut"]["kriter_auc"]["heyelan"] < 0.7

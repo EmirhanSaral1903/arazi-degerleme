@@ -11,6 +11,7 @@ Akış:
 """
 import json
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Callable
 
@@ -36,10 +37,25 @@ KATMANLAR = {
     "arazi": "arazi_ortusu.tif",           # WorldCover sınıf kodu
     "kisit": "kisit.tif",                  # 0 serbest, 1 su, 2 korunan, 3 kıyı
 }
+# Yalnızca bazı illerde açılan kriterlerin katmanları (iller.toml, [<il>.model])
+EK_KATMANLAR = {
+    "heyelan": "heyelan.tif",              # NASA LHASA duyarlılık sınıfı 1 (çok düşük) – 5 (çok yüksek)
+}
+
+
+def _model(il: str | None) -> dict:
+    from arazi.config import IL
+    from arazi.iller import il_bilgisi
+    return il_bilgisi(il or IL).model
+
+
+def katmanlar(il: str | None = None) -> dict:
+    """İlin modelinin kullandığı katmanlar: ortak 13 katman + ilde açılan ek kriterlerin katmanları."""
+    return KATMANLAR | {ad: EK_KATMANLAR[ad] for ad in EK_KATMANLAR if _model(il).get(ad)}
 
 
 def katman_yolu(ad: str, il: str | None = None):
-    return veri_dizini(il) / KATMANLAR[ad]
+    return veri_dizini(il) / (KATMANLAR | EK_KATMANLAR)[ad]
 
 
 # --------------------------------------------------------------------------------------
@@ -74,6 +90,12 @@ def taskin_guvenligi(L):
     return np.maximum(artan(L["hand"], 2, 10), artan(L["akarsu"], 200, 1000))
 
 
+def heyelan_guvenligi(esik=(2, 5)):
+    """NASA LHASA sınıfı (1–5) azaldıkça güvenli. Harita 1 km: Düz kıyı şeridi arkasındaki yamaçla aynı hücreye düşüp
+    "çok yüksek" görünebiliyor. Düz yerde heyelan olmaz: eğim %5'in altında tam puan, %15'e kadar geçiş."""
+    return lambda L: np.maximum(azalan(L["heyelan"], *esik), azalan(L["egim"], 5, 15))
+
+
 def hizmet_erisimi(L):
     """Okula ve markete yakınlığın ortalaması."""
     return (azalan(L["egitim"], 500, 5000) + azalan(L["market"], 500, 7000)) / 2
@@ -102,57 +124,106 @@ class Senaryo:
     tutarlilik: float = 0.0
 
 
-ARAZI_KONUT = {50: 1.0, 30: 0.8, 20: 0.7, 60: 0.6, 40: 0.4}
-ARAZI_TARIM = {40: 1.0, 30: 0.7, 20: 0.4, 60: 0.2}
-ARAZI_GES = {60: 1.0, 30: 1.0, 20: 0.9, 40: 0.3}
+# WorldCover sınıfları: 10 ağaç, 20 çalı, 30 çayır, 40 tarım, 50 yapı, 60 çıplak, 80 su, 90 sulak alan.
+# 41 "ağaç tarımı" WorldCover'da yok: Bazı illerde (Karadeniz) belli yüksekliğin altındaki ağaç örtüsü fındık/çay
+# bahçesi sayılıp 41 yapılır (hazirlik.risk, iller.toml agac_tarimi_en_yuksek). Diğer illerde hiç geçmez.
+ARAZI_KONUT = {50: 1.0, 30: 0.8, 20: 0.7, 60: 0.6, 40: 0.4, 41: 0.4}
+ARAZI_TARIM = {40: 1.0, 41: 0.9, 30: 0.7, 20: 0.4, 60: 0.2}
+ARAZI_GES = {60: 1.0, 30: 1.0, 20: 0.9, 40: 0.3, 41: 0.3}
 
-SENARYOLAR = {
-    "konut": Senaryo(
-        ad="konut",
-        baslik="Konut",
-        aciklama="Yerleşime açılabilecek, güvenli ve hizmetlere erişimi iyi alanlar.",
-        kriterler=[
-            Kriter("egim", "Eğim", 9, lambda L: azalan(L["egim"], 5, 25), ("egim",)),
-            # 15 km: deprem tehlikesi fayla birlikte yavaş azalır. 5 km'de tam puan verince ilin %89'u aynı puanı alıyordu
-            Kriter("fay", "Faya uzaklık", 8, lambda L: artan(L["fay"], 1000, 15000), ("fay",)),
-            Kriter("taskin", "Taşkın güvenliği", 7, taskin_guvenligi, ("akarsu", "hand")),
-            Kriter("yol", "Yola erişim", 6, lambda L: azalan(L["yol"], 100, 2000), ("yol",)),
-            Kriter("hastane", "Hastaneye süre", 5, lambda L: azalan(L["hastane"], 5, 30), ("hastane",)),
-            Kriter("hizmet", "Okul ve markete yakınlık", 5, hizmet_erisimi, ("egitim", "market")),
-            Kriter("merkez", "Merkeze yakınlık", 4, lambda L: azalan(L["merkez"], 2000, 15000), ("merkez",)),
-            Kriter("arazi", "Arazi örtüsü", 3, lambda L: sinif_puani(L["arazi"], ARAZI_KONUT), ("arazi",)),
-        ],
-        kisit=lambda L: (L["kisit"] > 0) | (L["arazi"] == 10),            # + orman
-    ),
-    "tarim": Senaryo(
-        ad="tarim",
-        baslik="Tarım",
-        aciklama="Mevcut tarım ve mera alanları, düz ve pazara erişimi olan yerler.",
-        kriterler=[
-            Kriter("arazi", "Arazi örtüsü", 9, lambda L: sinif_puani(L["arazi"], ARAZI_TARIM), ("arazi",)),
-            Kriter("egim", "Eğim", 8, lambda L: azalan(L["egim"], 8, 25), ("egim",)),
-            Kriter("yol", "Yola erişim", 5, lambda L: azalan(L["yol"], 500, 5000), ("yol",)),
-            Kriter("taskin", "Taşkın güvenliği", 4, taskin_guvenligi, ("akarsu", "hand")),
-            Kriter("merkez", "Pazara (merkeze) yakınlık", 4, lambda L: azalan(L["merkez"], 5000, 30000), ("merkez",)),
-            Kriter("fay", "Faya uzaklık", 2, lambda L: artan(L["fay"], 500, 5000), ("fay",)),
-        ],
-        kisit=lambda L: (L["kisit"] > 0) | np.isin(L["arazi"], [10, 50]),  # + orman, yapı
-    ),
-    "ges": Senaryo(
-        ad="ges",
-        baslik="Güneş enerjisi (GES)",
-        aciklama="Güneye bakan, az eğimli, şebekeye (arterlere) yakın açık alanlar.",
-        kriterler=[
-            Kriter("egim", "Eğim", 9, lambda L: azalan(L["egim"], 10, 25), ("egim",)),
-            Kriter("baki", "Güneye bakış", 8, lambda L: guneye_bakis(L["baki"]), ("baki",)),
-            Kriter("arter", "Şebekeye (artere) yakınlık", 7, lambda L: azalan(L["arter"], 1000, 10000), ("arter",)),
-            Kriter("arazi", "Arazi örtüsü", 6, lambda L: sinif_puani(L["arazi"], ARAZI_GES), ("arazi",)),
-            Kriter("taskin", "Taşkın güvenliği", 5, taskin_guvenligi, ("akarsu", "hand")),
-            Kriter("fay", "Faya uzaklık", 3, lambda L: artan(L["fay"], 500, 5000), ("fay",)),
-        ],
-        kisit=lambda L: (L["kisit"] > 0) | np.isin(L["arazi"], [10, 50]),  # + orman, yapı
-    ),
+# Kriter eşikleri: "senaryo.kriter" → azalan kriterde (iyi, kötü), artan kriterde (kötü, iyi). İl bunları
+# iller.toml'da değiştirebilir (ör. Trabzon'da konut eğimi). Burada olmayan kriterlerin (taşkın, hizmet, arazi)
+# eşikleri sabit.
+VARSAYILAN_ESIKLER = {
+    "konut.egim": (5, 25),
+    # 15 km: deprem tehlikesi fayla birlikte yavaş azalır. 5 km'de tam puan verince ilin %89'u aynı puanı alıyordu
+    "konut.fay": (1000, 15000),
+    "konut.yol": (100, 2000),
+    "konut.hastane": (5, 30),
+    "konut.merkez": (2000, 15000),
+    "konut.heyelan": (2, 5),          # LHASA sınıfı: 2 (düşük) ve altı tam puan, 5 (çok yüksek) sıfır
+    "tarim.egim": (8, 25),
+    "tarim.yol": (500, 5000),
+    "tarim.merkez": (5000, 30000),
+    "tarim.fay": (500, 5000),
+    "ges.egim": (10, 25),
+    "ges.arter": (1000, 10000),
+    "ges.fay": (500, 5000),
 }
+
+
+def senaryolari_kur(esikler: dict | None = None, heyelan: bool = False) -> dict:
+    """Üç senaryoyu verilen eşiklerle kurar ve AHP ağırlıklarını hesaplar.
+
+    esikler: VARSAYILAN_ESIKLER'in üzerine yazılacak değerler. heyelan: konutta heyelan kriteri açılsın mı.
+    """
+    e = VARSAYILAN_ESIKLER | {k: tuple(v) for k, v in (esikler or {}).items()}
+    bilinmeyen = set(e) - set(VARSAYILAN_ESIKLER)
+    if bilinmeyen:
+        raise KeyError(f"Bilinmeyen eşik: {', '.join(sorted(bilinmeyen))}. Tanımlılar: {', '.join(VARSAYILAN_ESIKLER)}")
+
+    def az(katman, anahtar):
+        iyi, kotu = e[anahtar]
+        return lambda L: azalan(L[katman], iyi, kotu)
+
+    def ar(katman, anahtar):
+        kotu, iyi = e[anahtar]
+        return lambda L: artan(L[katman], kotu, iyi)
+
+    konut = [
+        Kriter("egim", "Eğim", 9, az("egim", "konut.egim"), ("egim",)),
+        Kriter("fay", "Faya uzaklık", 8, ar("fay", "konut.fay"), ("fay",)),
+        Kriter("taskin", "Taşkın güvenliği", 7, taskin_guvenligi, ("akarsu", "hand")),
+        Kriter("yol", "Yola erişim", 6, az("yol", "konut.yol"), ("yol",)),
+        Kriter("hastane", "Hastaneye süre", 5, az("hastane", "konut.hastane"), ("hastane",)),
+        Kriter("hizmet", "Okul ve markete yakınlık", 5, hizmet_erisimi, ("egitim", "market")),
+        Kriter("merkez", "Merkeze yakınlık", 4, az("merkez", "konut.merkez"), ("merkez",)),
+        Kriter("arazi", "Arazi örtüsü", 3, lambda L: sinif_puani(L["arazi"], ARAZI_KONUT), ("arazi",)),
+    ]
+    if heyelan:   # taşkınla aynı önemde: ikisi de yerel doğal tehlike
+        konut.insert(3, Kriter("heyelan", "Heyelan duyarlılığı", 7, heyelan_guvenligi(e["konut.heyelan"]),
+                               ("heyelan", "egim")))
+    senaryolar = {
+        "konut": Senaryo(
+            ad="konut",
+            baslik="Konut",
+            aciklama="Yerleşime açılabilecek, güvenli ve hizmetlere erişimi iyi alanlar.",
+            kriterler=konut,
+            kisit=lambda L: (L["kisit"] > 0) | (L["arazi"] == 10),            # + orman
+        ),
+        "tarim": Senaryo(
+            ad="tarim",
+            baslik="Tarım",
+            aciklama="Mevcut tarım ve mera alanları, düz ve pazara erişimi olan yerler.",
+            kriterler=[
+                Kriter("arazi", "Arazi örtüsü", 9, lambda L: sinif_puani(L["arazi"], ARAZI_TARIM), ("arazi",)),
+                Kriter("egim", "Eğim", 8, az("egim", "tarim.egim"), ("egim",)),
+                Kriter("yol", "Yola erişim", 5, az("yol", "tarim.yol"), ("yol",)),
+                Kriter("taskin", "Taşkın güvenliği", 4, taskin_guvenligi, ("akarsu", "hand")),
+                Kriter("merkez", "Pazara (merkeze) yakınlık", 4, az("merkez", "tarim.merkez"), ("merkez",)),
+                Kriter("fay", "Faya uzaklık", 2, ar("fay", "tarim.fay"), ("fay",)),
+            ],
+            kisit=lambda L: (L["kisit"] > 0) | np.isin(L["arazi"], [10, 50]),  # + orman, yapı
+        ),
+        "ges": Senaryo(
+            ad="ges",
+            baslik="Güneş enerjisi (GES)",
+            aciklama="Güneye bakan, az eğimli, şebekeye (arterlere) yakın açık alanlar.",
+            kriterler=[
+                Kriter("egim", "Eğim", 9, az("egim", "ges.egim"), ("egim",)),
+                Kriter("baki", "Güneye bakış", 8, lambda L: guneye_bakis(L["baki"]), ("baki",)),
+                Kriter("arter", "Şebekeye (artere) yakınlık", 7, az("arter", "ges.arter"), ("arter",)),
+                Kriter("arazi", "Arazi örtüsü", 6, lambda L: sinif_puani(L["arazi"], ARAZI_GES), ("arazi",)),
+                Kriter("taskin", "Taşkın güvenliği", 5, taskin_guvenligi, ("akarsu", "hand")),
+                Kriter("fay", "Faya uzaklık", 3, ar("fay", "ges.fay"), ("fay",)),
+            ],
+            kisit=lambda L: (L["kisit"] > 0) | np.isin(L["arazi"], [10, 50]),  # + orman, yapı
+        ),
+    }
+    for sen in senaryolar.values():
+        agirliklari_hesapla(sen)
+    return senaryolar
+
 
 # --------------------------------------------------------------------------------------
 # AHP
@@ -196,8 +267,23 @@ def agirliklari_hesapla(senaryo: Senaryo) -> Senaryo:
     return senaryo
 
 
-for _s in SENARYOLAR.values():
-    agirliklari_hesapla(_s)
+# Varsayılan model (ile özgü ayarı olmayan iller: Kocaeli, Sakarya)
+SENARYOLAR = senaryolari_kur()
+
+
+@cache
+def senaryolar(il: str | None = None) -> dict:
+    """İlin senaryoları: iller.toml'da [<il>.model] eşik ya da ek kriter tanımlıyorsa onlarla, yoksa SENARYOLAR."""
+    m = _model(il)
+    if not (m.get("esikler") or m.get("heyelan")):
+        return SENARYOLAR
+    return senaryolari_kur(m.get("esikler"), heyelan=bool(m.get("heyelan")))
+
+
+def esik_farklari(il: str | None = None) -> dict:
+    """İlin varsayılandan farklı eşikleri: {"konut.egim": ((5, 25), (10, 40)), ...} (arayüz ve rapor için)."""
+    return {k: (VARSAYILAN_ESIKLER[k], tuple(v)) for k, v in _model(il).get("esikler", {}).items()
+            if tuple(v) != VARSAYILAN_ESIKLER[k]}
 
 
 # Veriden öğrenilen ağırlıklar (scripts/dogrulama.py üretir, ile özgü): {senaryo: {kriter: ağırlık}}

@@ -85,6 +85,9 @@ fay %0. Üç ilde de veri fayı ve taşkını yok sayıyor, hizmetlere erişime 
 
 ## Sıradaki: Karadeniz için model kararları
 
+> **Aşama 13'te yapıldı:** Üç karar da il bazında ayar olarak eklendi (eğim eşikleri, 800 m altında ağaç tarımı,
+> NASA heyelan haritası). Sonuçlar ve yukarıdaki sayıların nasıl değiştiği: [docs/13](13_karadeniz_ayarlari.md).
+
 Bunlar kodlama değil, değer yargısı. Kullanıcıyla birlikte karar verilmeli:
 
 1. **İle özgü eşikler** (`iller.toml`'da, ör. `[trabzon.esikler]`): Eğim eşiği %25 yerine %40? Göreli eşik (ilin

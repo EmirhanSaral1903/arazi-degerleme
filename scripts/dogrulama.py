@@ -29,8 +29,8 @@ from rasterio.warp import Resampling, reproject
 
 from arazi.config import ORTAK_DIR, ROOT, ham_dizini, islenmis_dizini, web_dizini
 from arazi.dogrulama import auc, kisitsiz_puan, lojistik_ogren, mekansal_katlar, ozet
-from arazi.mcda import (KATMANLAR, SENARYOLAR, Kriter, Senaryo, agirliklari_hesapla, artan, azalan, katman_yolu,
-                        kriter_puanlari, veri_agirlik_dosyasi)
+from arazi.mcda import (Kriter, Senaryo, agirliklari_hesapla, artan, azalan, katman_yolu, katmanlar, kriter_puanlari,
+                        senaryolar, veri_agirlik_dosyasi)
 from arazi.raster import oku
 
 GHSL = ORTAK_DIR / "ghsl"
@@ -40,7 +40,7 @@ GHSL_URL = ("https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_BUILT_S_G
 # GHSL değeri: 100 m'lik hücrede yapı taban alanı (m², en çok 10.000)
 BOS_ESIK = 500        # < %5 yapı: boş arazi
 YENI_ESIK = 2000      # 2020'de ≥ %20 yapı ve 20 yılda en az bu kadar artış: yeni yapılaşma
-DOGAL = ("egim", "fay", "taskin")   # 2000'de de aynı olan kriterler (yol, okul, market sonradan gelmiş olabilir)
+DOGAL = ("egim", "fay", "taskin", "heyelan")   # 2000'de de aynı olan kriterler (yol, okul, market sonradan gelmiş olabilir)
 BLOK = 167            # mekânsal çapraz doğrulama karesi: 167 piksel × 30 m ≈ 5 km
 KAT = 5
 KARSIT_ORNEK = 250_000
@@ -134,7 +134,7 @@ def ogrenme(s, L, gecerli, hedef, haric=("arazi",)) -> dict:
 
 def konut(L, profil, il):
     """2000'de boş olup 2020'ye kadar yapılaşan yerler, hâlâ boş kalan yerlere göre daha yüksek puan almış mı?"""
-    s = SENARYOLAR["konut"]
+    s = senaryolar(il)["konut"]
     b2000, b2020 = ghsl_oku(2000, profil), ghsl_oku(2020, profil)
     # Yasal kısıtlar (su, korunan alan, kıyı) zaten yapılaşamaz; orman kısıtı bugünkü arazi örtüsünden geldiği için kullanılmıyor
     aday = ~np.isnan(L["egim"]) & (L["kisit"] == 0) & (b2000 < BOS_ESIK) & ~np.isnan(b2020)
@@ -212,19 +212,23 @@ def toprak_deneyi(s, L, gecerli, hedef, il: str) -> dict:
 
 def tarim(L, profil, il):
     """Bugünkü tarım arazileri, aynı kısıtlardan geçen diğer açık arazilere (çayır, çalılık, çıplak) göre daha yüksek puanlı mı?"""
-    s = SENARYOLAR["tarim"]
-    gecerli = ~np.isnan(L["egim"]) & (L["kisit"] == 0) & np.isin(L["arazi"], [20, 30, 40, 60])
-    hedef = (L["arazi"] == 40)[gecerli]
+    s = senaryolar(il)["tarim"]
+    # 41: ağaç tarımı (fındık, çay; yalnızca bazı illerde, bkz. iller.toml agac_tarimi_en_yuksek)
+    agac = bool(np.any(L["arazi"] == 41))
+    gecerli = ~np.isnan(L["egim"]) & (L["kisit"] == 0) & np.isin(L["arazi"], [20, 30, 40, 41, 60])
+    hedef = np.isin(L["arazi"], [40, 41])[gecerli]
     model = kisitsiz_puan(s, L, haric=("arazi",))[gecerli]
     return {
         "baslik": s.baslik,
         "soru": "Bugün tarım yapılan yerler, diğer açık arazilere göre modelden daha yüksek puan alıyor mu?",
         "hedef_adi": "tarım arazisi",
         "kaynak": "ESA WorldCover 2021, 10 m (modelin arazi örtüsü katmanı)",
-        "hedef_tanimi": "WorldCover tarım arazisi",
+        "hedef_tanimi": "WorldCover tarım arazisi" + (" ve ağaç tarımı (alçaktaki ağaç örtüsü)" if agac else ""),
         "karsit_tanimi": "çayır/mera, çalılık ve çıplak arazi",
         "model_notu": "Arazi örtüsü kriteri çıkarıldı. Hedef bugünkü durum olduğu için bu bir tahmin değil, "
-                      "tutarlılık sınamasıdır: model çiftçilerin seçtiği yerlerin mantığını yeniden üretiyor mu?",
+                      "tutarlılık sınamasıdır: model çiftçilerin seçtiği yerlerin mantığını yeniden üretiyor mu?"
+                      + (" Ağaç tarımı yükseklikten türetildiği için yükseklikle ilişkili kriterler (yol, merkez) "
+                         "bu ilde sonucu iyimser gösterebilir." if agac else ""),
         "n_hedef": int(hedef.sum()), "n_karsit": int((~hedef).sum()),
         **ozet(model, hedef),
         **({"toprak_deneyi": toprak_deneyi(s, L, gecerli, hedef, il)} if toprak_var(il) else {}),
@@ -238,7 +242,7 @@ def ges(L, profil, il):
     import osmnx as ox
     from arazi.osm import osm_ayarla
     osm_ayarla()
-    s = SENARYOLAR["ges"]
+    s = senaryolar(il)["ges"]
     sinir = gpd.read_file(ham_dizini(il) / "sinir.gpkg", layer="il_sinir_osm").to_crs(4326).union_all()
     f = ox.features_from_polygon(sinir, {"power": ["plant", "generator"]})
     gunes = (f.get("plant:source") == "solar") | (f.get("generator:source") == "solar")
@@ -301,7 +305,7 @@ def grafik(sonuc: dict, dosya: Path):
 def main(il: str):
     cikti = web_dizini(il) / "katmanlar" / "dogrulama.json"
     grafik_dosyasi = ROOT / "docs" / "img" / f"dogrulama_{il}.png"
-    L = {ad: oku(katman_yolu(ad, il))[0] for ad in KATMANLAR}
+    L = {ad: oku(katman_yolu(ad, il))[0] for ad in katmanlar(il)}
     _, profil = oku(katman_yolu("egim", il))
     print("GHSL karoları:", ghsl_karolari(profil))
     sonuc = {}

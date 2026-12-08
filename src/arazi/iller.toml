@@ -9,6 +9,14 @@
 #         (27, 30, 33, 36, 39, 42°D) en yakınsa o. arazi.iller.tm_dilimi(boylam) hesaplar.
 #         5253 TM27 · 5254 TM30 · 5255 TM33 · 5256 TM36 · 5257 TM39 · 5258 TM42
 # ornek : (isteğe bağlı) arayüzdeki koordinat formunun ilk değeri [enlem, boylam]
+#
+# [<il>.model] (isteğe bağlı): ile özgü model ayarları. Yoksa bütün iller aynı modeli kullanır (bkz. docs/13).
+#   esikler               : kriter eşikleri, "senaryo.kriter" = [iyi, kötü]. Ör. "konut.egim" = [10, 40]:
+#                           eğim %10'a kadar tam puan, %40'ta sıfır. Varsayılanlar: arazi.mcda.VARSAYILAN_ESIKLER
+#   agac_tarimi_en_yuksek : (m) bu yüksekliğin altındaki WorldCover ağaç örtüsü "ağaç tarımı" (kod 41) sayılır:
+#                           fındık, çay, meyve bahçeleri. Orman kısıtına girmez, tarımda yüksek puan alır.
+#                           Veri hazırlamada uygulanır (il_hazirla.py <il> --yeniden risk).
+#   heyelan               : true ise NASA küresel heyelan duyarlılık haritası konut senaryosuna kriter olarak girer
 
 [kocaeli]
 ad = "Kocaeli"
@@ -30,3 +38,8 @@ osm = "Trabzon, Türkiye"
 bolge = "Karadeniz"
 crs = "EPSG:5257"
 ornek = [40.9550, 39.8600]   # Yomra kıyısı
+
+[trabzon.model]
+agac_tarimi_en_yuksek = 800  # OSM'deki tarım alanlarında kalan ağaç örtüsünün %95'i bunun altında
+heyelan = true
+esikler = { "konut.egim" = [10, 40], "tarim.egim" = [15, 50] }   # Marmara: konut [5, 25], tarım [8, 25]

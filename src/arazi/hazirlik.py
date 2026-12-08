@@ -8,6 +8,7 @@ Notebook'lar Kocaeli üzerinden yöntemi adım adım anlatır. Burada aynı adı
     dem       Copernicus DEM 30 m → referans ızgara, eğim, bakı                      dem.tif, egim.tif, baki.tif
     mesafe    yollara, hizmetlere, merkezlere uzaklık; hastaneye sürüş süresi        mesafe_*.tif, sure_hastane.tif
     risk      arazi örtüsü (WorldCover), diri faylar (GEM), HAND, kıyı, korunan alan, kısıt   arazi_ortusu.tif, ...
+              ilde açıksa (iller.toml [<il>.model]): ağaç tarımı sınıfı, heyelan duyarlılığı     heyelan.tif
 
 Komut satırı: scripts/il_hazirla.py
 """
@@ -43,6 +44,7 @@ UZAK = 100_000.0                  # m: hiç hedef yoksa (ör. denize kıyısı o
 WC_URL = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{}_Map.tif"
 FAY_URL = ("https://raw.githubusercontent.com/GEMScienceTools/gem-global-active-faults/"
            "master/geojson/gem_active_faults_harmonized.geojson")
+LHASA_URL = "https://gpm.nasa.gov/sites/default/files/downloads/global-landslide-susceptibility-map-2-27-23.tif"
 ADIMLAR = ("sinir", "vektor", "dem", "mesafe", "risk")
 
 
@@ -320,6 +322,40 @@ def faylar(kutu, crs) -> gpd.GeoDataFrame:
     return f
 
 
+def agac_tarimi(arazi: np.ndarray, z: np.ndarray, en_yuksek: float) -> np.ndarray:
+    """en_yuksek metrenin altındaki ağaç örtüsü (10) → ağaç tarımı (41).
+
+    Karadeniz'de fındık ve çay bahçeleri WorldCover'da ağaç örtüsü görünüyor. Trabzon'da OSM'deki tarım alanlarında
+    kalan ağaç örtüsünün %95'i 800 m'nin altında, bütün ağaç örtüsünün ise yarısı. Kaba bir ayrım: Alçaktaki
+    gerçek ormanlar da ağaç tarımı sayılıyor (bkz. docs/13).
+    """
+    arazi = arazi.copy()
+    arazi[(arazi == 10) & (z < en_yuksek)] = 41
+    return arazi
+
+
+def heyelan(shape, tr, crs, kara) -> np.ndarray:
+    """NASA LHASA küresel heyelan duyarlılık haritası (Stanley ve Kirschbaum 2017, 2023 sürümü, ~1 km).
+
+    Sınıflar 1 çok düşük … 5 çok yüksek. Eğim, litoloji, fay yoğunluğu, yol kesimi ve orman kaybından türetilmiş.
+    30 m ızgaraya çift doğrusal (bilinear) yeniden örneklenir: 1 km'lik blok sınırlarında ani sıçrama olmasın.
+    """
+    dosya = ORTAK_DIR / "heyelan" / "nasa_lhasa_duyarlilik.tif"
+    if not dosya.exists():
+        dosya.parent.mkdir(parents=True, exist_ok=True)
+        dosya.write_bytes(requests.get(LHASA_URL, timeout=600).content)
+    sonuc = np.full(shape, np.nan, dtype="float32")
+    with rasterio.open(dosya) as src:
+        reproject(rasterio.band(src, 1), sonuc, dst_transform=tr, dst_crs=crs, resampling=Resampling.bilinear,
+                  src_nodata=src.nodata, dst_nodata=np.nan)
+    sonuc = np.where((sonuc >= 1) & kara, sonuc, np.nan)   # 0: su / veri yok
+    if np.isnan(sonuc[kara]).any():                      # kıyıda 1 km'lik hücre denize taşmış olabilir: en yakınla doldur
+        bos = np.isnan(sonuc)
+        _, (si, sj) = ndimage.distance_transform_edt(bos, return_indices=True)
+        sonuc = np.where(kara, sonuc[si, sj], np.nan)
+    return sonuc.astype("float32")
+
+
 def risk(il: str):
     ox = _osm()
     from osmnx._errors import InsufficientResponseError
@@ -332,6 +368,9 @@ def risk(il: str):
 
     arazi = arazi_ortusu(kutu, z.shape, tr, crs)
     arazi[~kara] = 0
+    model = il_bilgisi(il).model
+    if model.get("agac_tarimi_en_yuksek"):
+        arazi = agac_tarimi(arazi, z, model["agac_tarimi_en_yuksek"])
 
     fay = faylar(kutu, crs)
     mesafe_fay = _mesafe(fay.geometry, z.shape, tr, kara, pay_piksel=FAY_PAYI // PIKSEL)
@@ -380,6 +419,8 @@ def risk(il: str):
     kaydet(hedef / "mesafe_akarsu.tif", mesafe_akarsu, tr, crs)
     kaydet(hedef / "hand.tif", hand, tr, crs)
     kaydet(hedef / "mesafe_kiyi.tif", mesafe_kiyi, tr, crs)
+    if model.get("heyelan"):
+        kaydet(hedef / "heyelan.tif", heyelan(z.shape, tr, crs, kara), tr, crs)
     fay[["slip_type", "kayma_mm_yil", "geometry"]].to_file(v, layer="faylar", driver="GPKG")
     korunan.to_file(v, layer="korunan_alanlar", driver="GPKG")
     pk = tr.a ** 2 / 1e6
