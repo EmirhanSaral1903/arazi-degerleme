@@ -5,6 +5,7 @@
 Aşama 5–6'daki modeli kod bilmeyen birinin de kullanabileceği bir arayüze taşımak:
 Haritaya tıkla ya da bir parsel çiz, üç senaryonun puanını ve nedenlerini gör.
 
+Canlı: <https://arazi-degerleme.streamlit.app/>
 Uygulama: [`web/app.py`](../web/app.py)
 Veri paketi: [`scripts/web_veri.py`](../scripts/web_veri.py) → `web/veri/`, `web/katmanlar/`
 
@@ -71,7 +72,7 @@ Kategorik katmanlar (arazi örtüsü, kısıt) aynen kaldı.
    - *Advanced settings* → Python **3.12**
 4. **Deploy**. İlk kurulum birkaç dakika sürer. Bağımlılıklar `web/requirements.txt`'den kurulur
    (Streamlit önce ana dosyanın klasörüne bakar).
-5. Çıkan adresi README'deki "Canlı uygulama" satırına ekle.
+5. Çıkan adresi README'deki "Canlı uygulama" satırına ekle. Bu projeninki: <https://arazi-degerleme.streamlit.app/>
 
 Not: Ücretsiz uygulamalar bir süre kullanılmazsa uyku moduna geçer. İlk açılış ~30 sn sürebilir.
 

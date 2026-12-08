@@ -4,7 +4,7 @@ Kocaeli ili için açık veriyle **arazi uygunluk / gelişme potansiyeli** anali
 Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok kriterli karar analiziyle
 (MCDA, ağırlıklı çakıştırma + AHP) 0–100 arası bir skorla değerlendirir.
 
-**🌐 Canlı uygulama:** *yayına alınınca buraya eklenecek* · Yerelde çalıştırma: [aşağıda](#web-arayüzü)
+**🌐 Canlı uygulama: [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/)** · Haritaya tıkla ya da parsel çiz, uygunluk raporunu gör.
 
 > Bu proje öğrenme ve portfolyo amaçlıdır. Skorlar bir "piyasa değeri" değil, seçilen kriterlere
 > göre göreli bir uygunluk göstergesidir. İmar durumu gibi belirleyici bilgiler içermez.
@@ -82,6 +82,10 @@ Parsel sorgusu için `--wkt "POLYGON ((...))"` kullan. Ayrıntılar: [docs/06_so
 ## Web arayüzü
 
 Haritaya tıkla ya da bir parsel çiz. Konut, tarım ve GES puanları nedenleriyle birlikte gelir.
+
+**Canlı:** <https://arazi-degerleme.streamlit.app/>. Uzun süre kullanılmazsa uyku moduna geçer, ilk açılış ~30 sn sürebilir.
+
+Yerelde:
 
 ```bash
 uv sync --extra web
