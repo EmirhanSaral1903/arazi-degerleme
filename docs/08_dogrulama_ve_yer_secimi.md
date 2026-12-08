@@ -125,12 +125,15 @@ poligonlaştır          → rasterio.features.shapes, WGS84'e dönüştür
 
 | Sıralama | 1 | 2 | 3 |
 |---|---|---|---|
-| **Ortalama puan** | Kandıra, 11 ha, 95 | Çayırova, 411 ha, 94 | Kandıra, 15 ha, 91 |
-| **Büyüklük** | Gebze, 3.204 ha, 89 | Darıca, 694 ha, 85 | Dilovası, 674 ha, 87 |
+| **Ortalama puan** | Çayırova, 374 ha, 94 | Çayırova, 16 ha, 92 | Kandıra, 11 ha, 91 |
+| **Büyüklük** | Gebze, 991 ha, 90 | Gebze, 879 ha, 88 | Dilovası, 608 ha, 87 |
+
+Açma, büyük alanları birbirine bağlayan 1–2 piksellik "boyunları" da keser. Artı (+) şablonlu ilk denemede Gebze–Darıca arasında
+3.204 ha'lık tek bir bölge çıkıyordu. Gerçekte bunlar ayrı alanlardır, açmayla 991 ve 879 ha'lık iki alana ayrıldı.
 
 Bulunan bir alanın 📋 düğmesi o poligonun parsel raporunu açar. Parsel raporu 30 m'lik asıl veriden hesaplanır ve
 kısıtlı pikselleri de (puan 0) ortalamaya katar. Bu yüzden bulunan alanın puanından birkaç puan düşük çıkabilir
-(Çayırova: 94 → 89, alanın %5'i kısıtlı).
+(Çayırova'daki 374 ha'lık alan: 94 → 90, alanın %4'ü kısıtlı).
 
 ## Testler
 
