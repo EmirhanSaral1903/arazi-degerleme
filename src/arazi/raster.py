@@ -31,6 +31,6 @@ def kaydet(dosya: Path, dizi: np.ndarray, transform, crs, nodata=np.nan, dtype="
 
 
 def oku(dosya: Path) -> tuple[np.ndarray, dict]:
-    """Rasterı NaN'lı float dizi ve profil olarak oku."""
+    """Rasterı NaN'lı float dizi ve profil olarak oku (tam sayı rasterlar da float'a çevrilir)."""
     with rasterio.open(dosya) as src:
-        return src.read(1, masked=True).filled(np.nan).astype("float32"), src.profile
+        return src.read(1, masked=True).astype("float32").filled(np.nan), src.profile

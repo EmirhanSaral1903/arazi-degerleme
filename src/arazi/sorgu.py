@@ -1,0 +1,298 @@
+"""Nokta ve alan sorgusu: bir koordinat veya parsel için uygunluk raporu.
+
+Aşama 5'teki modelin (arazi.mcda) aynısını kullanır. Haritadaki puan ile sorgudaki puan birebir aynıdır.
+
+Komut satırından:
+    uv run python -m arazi.sorgu 40.7654 29.9408                     # nokta (enlem boylam)
+    uv run python -m arazi.sorgu --wkt "POLYGON ((29.93 40.76, ...))"  # alan (WGS84, boylam enlem sırası)
+"""
+import argparse
+from dataclasses import dataclass, field
+from functools import lru_cache
+
+import geopandas as gpd
+import numpy as np
+import rasterio
+from rasterio.mask import mask as raster_mask
+from pyproj import Transformer
+import shapely
+from shapely import wkt as shapely_wkt
+from shapely.geometry import Point, mapping
+
+from arazi.config import CRS_METRIC, PROCESSED_DIR
+from arazi.mcda import (KATMANLAR, SENARYOLAR, SINIF_ADLARI, SINIF_SINIRLARI, Senaryo,
+                        katman_yolu, kriter_puanlari, sinif_adi, uygunluk)
+
+_WGS84_TM30 = Transformer.from_crs("EPSG:4326", CRS_METRIC, always_xy=True)
+
+ARAZI_ADLARI = {10: "orman", 20: "çalılık", 30: "çayır/mera", 40: "tarım arazisi", 50: "yapılaşmış alan",
+                60: "çıplak arazi", 80: "su yüzeyi", 90: "sulak alan"}
+KISIT_ADLARI = {1: "su yüzeyi", 2: "korunan alan (tabiat parkı vb.)", 3: "kıyı şeridi (Kıyı Kanunu, 50 m)"}
+YONLER = ["kuzey", "kuzeydoğu", "doğu", "güneydoğu", "güney", "güneybatı", "batı", "kuzeybatı"]
+
+
+# --------------------------------------------------------------------------------------
+# Veri okuma
+# --------------------------------------------------------------------------------------
+@lru_cache(maxsize=1)
+def _ilceler() -> gpd.GeoDataFrame:
+    return gpd.read_file(PROCESSED_DIR / "kocaeli_vektor.gpkg", layer="ilceler")
+
+
+def _ilce_bul(geom_tm30) -> str | None:
+    ilceler = _ilceler()
+    hit = ilceler[ilceler.intersects(geom_tm30)]
+    if hit.empty:
+        return None
+    if len(hit) == 1:
+        return hit["ilce"].iloc[0]
+    # alan birden fazla ilçeye taşıyorsa en büyük kesişimi al
+    return hit.assign(k=hit.intersection(geom_tm30).area).sort_values("k")["ilce"].iloc[-1]
+
+
+def _nokta_oku(x: float, y: float) -> dict:
+    """Bütün katmanlardan tek pikselin değeri (1 elemanlı diziler)."""
+    L = {}
+    for ad in KATMANLAR:
+        with rasterio.open(katman_yolu(ad)) as src:
+            deger = next(src.sample([(x, y)], masked=True))
+            L[ad] = np.array([np.nan if np.ma.is_masked(deger[0]) else float(deger[0])], dtype="float32")
+    return L
+
+
+def _alan_oku(geom_tm30) -> dict:
+    """Bütün katmanlardan poligonun kapsadığı pencere (poligon dışı NaN)."""
+    L = {}
+    for ad in KATMANLAR:
+        with rasterio.open(katman_yolu(ad)) as src:
+            veri, _ = raster_mask(src, [mapping(geom_tm30)], crop=True, filled=False, all_touched=True)
+            L[ad] = veri[0].astype("float32").filled(np.nan)
+    return L
+
+
+# --------------------------------------------------------------------------------------
+# Ham değerlerin okunabilir açıklaması
+# --------------------------------------------------------------------------------------
+def _yon(baki: float) -> str:
+    return "düz" if np.isnan(baki) else YONLER[int(((baki + 22.5) % 360) // 45)]
+
+
+def _baskin_siniflar(kodlar: np.ndarray, adlar: dict, n: int = 2) -> str:
+    """Kategorik veride ortalama anlamsızdır (orman 10 + yapı 50 → 30 = 'çayır'!). En sık sınıfları yüzdeyle ver."""
+    kodlar = kodlar[~np.isnan(kodlar)].astype(int)
+    if kodlar.size == 0:
+        return "bilinmiyor"
+    if kodlar.size == 1:
+        return adlar.get(int(kodlar[0]), "bilinmiyor")
+    degerler, sayilar = np.unique(kodlar, return_counts=True)
+    sira = np.argsort(-sayilar)[:n]
+    return ", ".join(f"{adlar.get(int(degerler[i]), '?')} %{sayilar[i] / kodlar.size * 100:.0f}" for i in sira)
+
+
+def ham_aciklama(kriter_ad: str, L: dict) -> str:
+    v = {k: float(np.nanmean(a)) if np.any(~np.isnan(a)) else np.nan for k, a in L.items()}
+    if kriter_ad == "arazi":
+        return _baskin_siniflar(L["arazi"].ravel(), ARAZI_ADLARI)
+    if kriter_ad == "baki":
+        b = L["baki"].ravel()
+        yon_kodu = np.where(np.isnan(b), np.nan, ((b + 22.5) % 360) // 45)
+        if np.all(np.isnan(yon_kodu)):
+            return "düz"
+        return _baskin_siniflar(yon_kodu, dict(enumerate(YONLER)), n=1) + " yöne bakıyor"
+    return {
+        "egim": f"eğim %{v['egim']:.0f}",
+        "fay": f"diri faya {v['fay'] / 1000:.1f} km",
+        # HAND sadece dereye yakın yerlerde anlamlı (bkz. Aşama 4: uzakta "en yakın dere" sırtın öbür tarafında olabilir)
+        "taskin": (f"dereye {v['akarsu']:.0f} m, dereden {v['hand']:.0f} m yüksekte" if v["akarsu"] < 1000
+                   else f"en yakın dere {v['akarsu'] / 1000:.1f} km uzakta"),
+        "yol": f"ana yola {v['yol']:.0f} m",
+        "arter": f"otoyol/devlet yoluna {v['arter'] / 1000:.1f} km",
+        "hastane": f"hastaneye ~{v['hastane']:.0f} dk sürüş",
+        "hizmet": f"okula {v['egitim'] / 1000:.1f} km, markete {v['market'] / 1000:.1f} km",
+        "merkez": f"il/ilçe merkezine {v['merkez'] / 1000:.1f} km",
+    }[kriter_ad]
+
+
+def _kisit_nedeni(senaryo: Senaryo, L: dict) -> str | None:
+    if not bool(np.all(senaryo.kisit(L))):
+        return None
+    kisit, arazi = int(L["kisit"][0]), int(L["arazi"][0]) if not np.isnan(L["arazi"][0]) else 0
+    if kisit in KISIT_ADLARI:
+        return KISIT_ADLARI[kisit]
+    if arazi == 10:
+        return "orman alanı"
+    if arazi == 50:
+        return "mevcut yapılaşmış alan"
+    return "kısıtlı alan"
+
+
+# --------------------------------------------------------------------------------------
+# Sonuç yapıları
+# --------------------------------------------------------------------------------------
+@dataclass
+class KriterSonucu:
+    ad: str
+    etiket: str
+    ham: str
+    puan: float          # 0–1
+    agirlik: float       # 0–1
+    katki: float         # puana katkısı (0–100 ölçeğinde)
+    kayip: float         # tam puandan ne kadar kaybettirdiği
+
+
+@dataclass
+class SenaryoSonucu:
+    ad: str
+    baslik: str
+    puan: float
+    sinif: str
+    kisit_nedeni: str | None
+    kriterler: list = field(default_factory=list)
+    sinif_dagilimi: dict | None = None   # sadece alan sorgusunda
+
+
+@dataclass
+class Sonuc:
+    tur: str                    # "nokta" veya "alan"
+    ilce: str | None
+    alan_m2: float | None
+    senaryolar: dict
+
+
+def _senaryo_degerlendir(senaryo: Senaryo, L: dict, alan: bool) -> SenaryoSonucu:
+    gecerli = ~np.isnan(L["egim"])
+    kisitli = senaryo.kisit(L) & gecerli
+    u = uygunluk(senaryo, L)
+    norm = kriter_puanlari(senaryo, L)
+
+    # Alan sorgusunda kriterleri alanın kısıtsız kısmı üzerinden özetle
+    # (yoksa orman pikselleri tarım senaryosunda "arazi örtüsü kötü" gibi görünür)
+    ozet_maske = gecerli & ~kisitli if alan and np.any(gecerli & ~kisitli) else gecerli
+    L_ozet = {ad: np.where(ozet_maske, a, np.nan) for ad, a in L.items()}
+    kriterler = []
+    for k in senaryo.kriterler:
+        p = float(np.nanmean(np.where(ozet_maske, norm[k.ad], np.nan)))
+        w = senaryo.agirliklar[k.ad]
+        kriterler.append(KriterSonucu(k.ad, k.etiket, ham_aciklama(k.ad, L_ozet), p, w, w * p * 100, w * (1 - p) * 100))
+
+    if alan:
+        oran = kisitli.sum() / max(gecerli.sum(), 1)
+        serbest = u[gecerli & ~kisitli]
+        dagilim = {"Kısıtlı": oran * 100}
+        for alt, ust, ad in zip(SINIF_SINIRLARI[:-1], SINIF_SINIRLARI[1:], SINIF_ADLARI):
+            dagilim[ad] = np.sum((serbest >= alt) & (serbest < ust)) / max(gecerli.sum(), 1) * 100
+        puan = float(np.nanmean(u[gecerli]))
+        neden = f"alanın %{oran * 100:.0f}'i kısıtlı" if oran > 0 else None
+        return SenaryoSonucu(senaryo.ad, senaryo.baslik, puan, sinif_adi(puan, oran > 0.5), neden, kriterler, dagilim)
+
+    neden = _kisit_nedeni(senaryo, L)
+    puan = float(u[0])
+    return SenaryoSonucu(senaryo.ad, senaryo.baslik, puan, sinif_adi(puan, neden is not None), neden, kriterler)
+
+
+# --------------------------------------------------------------------------------------
+# Genel arayüz
+# --------------------------------------------------------------------------------------
+class KapsamDisi(ValueError):
+    """Sorgulanan yer Kocaeli kara alanının dışında."""
+
+
+def nokta_sorgula(enlem: float, boylam: float) -> Sonuc:
+    x, y = _WGS84_TM30.transform(boylam, enlem)
+    L = _nokta_oku(x, y)
+    if np.isnan(L["egim"][0]):
+        raise KapsamDisi(f"({enlem:.5f}, {boylam:.5f}) Kocaeli kara alanının dışında.")
+    return Sonuc("nokta", _ilce_bul(Point(x, y)), None,
+                 {ad: _senaryo_degerlendir(s, L, alan=False) for ad, s in SENARYOLAR.items()})
+
+
+def alan_sorgula(geometri, crs: str = "EPSG:4326") -> Sonuc:
+    """Poligon (shapely geometri veya WKT) için alan ortalaması ve sınıf dağılımı."""
+    if isinstance(geometri, str):
+        geometri = shapely_wkt.loads(geometri)
+    if crs != CRS_METRIC:
+        tr = Transformer.from_crs(crs, CRS_METRIC, always_xy=True)
+        geometri = shapely.transform(geometri, lambda x, y: tr.transform(x, y), interleaved=False)
+    L = _alan_oku(geometri)
+    if not np.any(~np.isnan(L["egim"])):
+        raise KapsamDisi("Alan Kocaeli kara alanının dışında.")
+    return Sonuc("alan", _ilce_bul(geometri), geometri.area,
+                 {ad: _senaryo_degerlendir(s, L, alan=True) for ad, s in SENARYOLAR.items()})
+
+
+def rapor(sonuc: Sonuc) -> str:
+    """İnsan tarafından okunabilir Türkçe rapor."""
+    satirlar = []
+    baslik = "ARAZİ UYGUNLUK RAPORU"
+    yer = f"{sonuc.ilce or 'ilçe bulunamadı'} / Kocaeli"
+    if sonuc.tur == "alan":
+        yer += f"  ·  alan {sonuc.alan_m2 / 1e4:,.1f} ha"
+    satirlar += [baslik, "=" * len(baslik), yer, ""]
+
+    # Senaryo özeti
+    satirlar.append("Senaryo puanları (0–100):")
+    for s in sonuc.senaryolar.values():
+        ek = f"  ← {s.kisit_nedeni}" if s.kisit_nedeni else ""
+        satirlar.append(f"  {s.baslik:<22s} {s.puan:5.0f}   {s.sinif}{ek}")
+    satirlar.append("")
+
+    # En iyi senaryo
+    adaylar = [s for s in sonuc.senaryolar.values() if s.sinif not in ("Kısıtlı",)]
+    if adaylar:
+        en_iyi = max(adaylar, key=lambda s: s.puan)
+        satirlar.append(f"Öneri: Bu arazi en çok {en_iyi.baslik.upper()} kullanımına uygun "
+                        f"({en_iyi.puan:.0f} puan, {en_iyi.sinif.lower()}).")
+    else:
+        satirlar.append("Öneri: Arazi üç senaryo için de kısıtlı.")
+    satirlar.append("")
+
+    # Her senaryo için güçlü ve zayıf yönler
+    for s in sonuc.senaryolar.values():
+        satirlar.append(f"── {s.baslik} ──")
+        if s.kisit_nedeni and sonuc.tur == "nokta":
+            satirlar.append(f"  Kısıtlı: {s.kisit_nedeni}. Kriter puanlarından bağımsız olarak 0 alır.")
+        guclu = sorted([k for k in s.kriterler if k.puan >= 0.7], key=lambda k: -k.katki)[:3]
+        zayif = sorted([k for k in s.kriterler if k.puan <= 0.5], key=lambda k: -k.kayip)[:3]
+        if guclu:
+            satirlar.append("  (+) " + "; ".join(f"{k.etiket.lower()}: {k.ham}" for k in guclu))
+        if zayif:
+            satirlar.append("  (−) " + "; ".join(f"{k.etiket.lower()}: {k.ham} (−{k.kayip:.0f} puan)" for k in zayif))
+        if s.sinif_dagilimi:
+            dag = ", ".join(f"{ad} %{v:.0f}" for ad, v in s.sinif_dagilimi.items() if v >= 1)
+            satirlar.append(f"  Alan dağılımı: {dag}")
+        satirlar.append("")
+
+    satirlar.append("Not: Bu rapor açık verilerle yapılmış bir uygunluk modelidir, piyasa değeri değildir. "
+                    "İmar durumu, mülkiyet ve zemin etüdü için ilgili kurumlara başvurun.")
+    return "\n".join(satirlar)
+
+
+def kriter_tablosu(sonuc: Sonuc, senaryo: str = "konut"):
+    """Bir senaryonun kriter dökümü (pandas DataFrame)."""
+    import pandas as pd
+    s = sonuc.senaryolar[senaryo]
+    return pd.DataFrame([{
+        "kriter": k.etiket, "ham değer": k.ham, "normalize": round(k.puan, 2),
+        "ağırlık %": round(k.agirlik * 100, 1), "katkı": round(k.katki, 1), "kayıp": round(k.kayip, 1),
+    } for k in s.kriterler]).set_index("kriter")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Kocaeli arazi uygunluk sorgusu")
+    ap.add_argument("enlem", nargs="?", type=float)
+    ap.add_argument("boylam", nargs="?", type=float)
+    ap.add_argument("--wkt", help="WGS84 poligon (boylam enlem sırası)")
+    a = ap.parse_args()
+    try:
+        if a.wkt:
+            print(rapor(alan_sorgula(a.wkt)))
+        elif a.enlem is not None and a.boylam is not None:
+            print(rapor(nokta_sorgula(a.enlem, a.boylam)))
+        else:
+            ap.error("enlem ve boylam ya da --wkt verin")
+    except KapsamDisi as e:
+        print(e)
+
+
+if __name__ == "__main__":
+    main()

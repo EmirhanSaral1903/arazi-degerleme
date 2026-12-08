@@ -22,8 +22,8 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 | 2 | Raster veri (DEM) | Mozaik, resampling, referans grid, eğim/bakı, zonal istatistik | ✅ |
 | 3 | Mesafe analizi | Öklid mesafe dönüşümü, graf, Dijkstra, KD-tree | ✅ |
 | 4 | Risk ve kısıtlar | COG, kategorik resampling, HAND, kısıt maskesi, maruziyet | ✅ |
-| 5 | Uygunluk analizi | Normalizasyon, AHP, ağırlıklı çakıştırma | ⬜ |
-| 6 | Nokta sorgulama | Koordinattan skor ve açıklama | ⬜ |
+| 5 | Uygunluk analizi | Üyelik fonksiyonları, AHP, WLC, duyarlılık, AUC doğrulama | ✅ |
+| 6 | Nokta ve alan sorgusu | Koordinat/parsel → puan, kriter dökümü, açıklamalı rapor | ✅ |
 | 7 | Web arayüzü (isteğe bağlı) | Streamlit + folium | ⬜ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
@@ -45,6 +45,37 @@ Bir arazinin konut, tarım gibi kullanımlara ne kadar uygun olduğunu çok krit
 ![Kocaeli risk haritası](outputs/maps/04_kocaeli_risk.png)
 
 *Aşama 4: Faya 2 km içindeki alan ilin %4,5'i, ama yapılaşmış alanın %15'i burada. Taşkın potansiyelli alan için oranlar %6 ve %20.*
+
+![Kocaeli uygunluk haritaları](outputs/maps/05_kocaeli_uygunluk.png)
+
+*Aşama 5: AHP ağırlıklı konut, tarım ve güneş enerjisi uygunluk haritaları. Gri alanlar kısıtlı.*
+
+## Hızlı başlangıç: bir arazi sorgula
+
+```bash
+uv sync
+# Önce notebook'ları 00'dan 05'e kadar sırayla çalıştır (veri indirilir ve katmanlar üretilir), sonra:
+uv run python -m arazi.sorgu 40.8448 29.4080
+```
+
+```
+ARAZİ UYGUNLUK RAPORU
+=====================
+Çayırova / Kocaeli
+
+Senaryo puanları (0–100):
+  Konut                     92   Çok uygun
+  Tarım                     87   Çok uygun
+  Güneş enerjisi (GES)      86   Çok uygun
+
+Öneri: Bu arazi en çok KONUT kullanımına uygun (92 puan, çok uygun).
+
+── Konut ──
+  (+) eğim: eğim %7; faya uzaklık: diri faya 13.1 km; taşkın güvenliği: dereye 350 m, dereden 16 m yüksekte
+...
+```
+
+Parsel sorgusu için `--wkt "POLYGON ((...))"` kullan. Ayrıntılar: [docs/06_sorgu.md](docs/06_sorgu.md).
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 
@@ -86,7 +117,7 @@ outputs/maps/     sonuç haritaları (seçilen PNG'ler repoya girer)
 ## Kısıtlar
 
 - İmar planı verisi yok. Gerçek kararlar için belediyeden imar durumu alınmalıdır.
-- Kriter ağırlıkları özneldir. Farklı ağırlıklar farklı sonuçlar verir.
+- Kriter ağırlıkları ve eşikler özneldir (AHP önem puanları uzman paneliyle değil, gerekçeli varsayımlarla belirlendi). En belirleyici değer yargısı faya uzaklık ağırlığı (%23). Duyarlılık analizi: `notebooks/05_uygunluk.ipynb`.
 - Sürüş süreleri trafiği hesaba katmaz. Hızlar OSM `maxspeed` etiketinden ya da yol sınıfı ortalamasından alınır.
 - OSM gönüllü verisidir. Hizmet tesisleri (ör. okullar) eksik olabilir. Sonuçlar "OSM'de kayıtlı hizmete yakınlık" olarak okunmalı.
 - DEM çözünürlüğü 30 m ve bir yüzey modeli (DSM): kent ve ormanlarda eğim gerçek zeminden yüksek çıkabilir. Parsel ölçeğinde ayrıntı sınırlıdır.
