@@ -50,11 +50,19 @@ def test_anlik_harita_hazir_png_ile_ayni(web_L, ad):
 
 @pytest.mark.parametrize("ad", list(SENARYOLAR))
 def test_kararlilik_haritasi_hazir_png_ile_ayni(web_L, ad):
-    """Özel ağırlıkta kararlılık haritası da anlık hesaplanıyor. Varsayılanla repodaki PNG çıkmalı."""
+    """Özel ağırlıkta kararlılık haritası da anlık hesaplanıyor. Varsayılanla repodaki PNG çıkmalı.
+
+    Tam eşitlik aranmıyor: 200 × kriter matris çarpımı (float32) işletim sistemine göre farklı BLAS ile
+    son basamakta farklı yuvarlanabiliyor. Puanı tam sınıf sınırında (ör. 80,0) olan bir pikselde bir deneme
+    sınırın öbür tarafına düşüyor ve oran 1/200 kayıyor. Windows'ta üretilen PNG'yi Linux'ta (CI) bu yüzden
+    birkaç piksel farkla buluyoruz. Model hatası olsa fark binde birin çok üstünde olurdu.
+    """
     from arazi.mcda import kararlilik_haritasi
     anlik = np.array(Image.open(io.BytesIO(png_bayt(kararlilik_haritasi(SENARYOLAR[ad], web_L), kararlilik=True))))
     hazir = np.array(Image.open(KATMANLAR_DIR / f"kararlilik_{ad}.png"))
-    assert (anlik == hazir).all()
+    assert anlik.shape == hazir.shape
+    farkli = np.any(anlik != hazir, axis=-1)
+    assert farkli.mean() < 0.001
 
 
 def test_pdf_rapor(web_L):
