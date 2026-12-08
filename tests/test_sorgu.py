@@ -68,3 +68,27 @@ def test_rapor_ve_tablo():
     tablo = kriter_tablosu(s, "konut")
     assert len(tablo) == len(SENARYOLAR["konut"].kriterler)
     assert np.isclose(tablo["katkı"].sum(), s.senaryolar["konut"].puan, atol=0.5)
+
+
+def test_kararlilik():
+    from arazi.sorgu import kararlilik
+    cayirova = nokta_sorgula(*CAYIROVA).senaryolar
+    golcuk = nokta_sorgula(*GOLCUK).senaryolar
+    k = kararlilik(cayirova["konut"])
+    assert k.oran >= 0.95 and k.yorum == "kararlı"
+    assert k.p05 <= cayirova["konut"].puan <= k.p95
+    k = kararlilik(golcuk["konut"])                  # 77: "uygun" ile "çok uygun" arasında gidip geliyor
+    assert 0.5 < k.oran < 0.9
+    assert set(k.dagilim) <= {"Uygun", "Çok uygun", "Orta"}
+    assert kararlilik(golcuk["tarim"]) is None       # kısıtlı: ağırlıktan bağımsız
+
+
+def test_csv_tablosu():
+    from arazi.sorgu import csv_tablosu
+    tablo = csv_tablosu(nokta_sorgula(*CAYIROVA))
+    assert len(tablo) == sum(len(s.kriterler) for s in SENARYOLAR.values())
+    assert set(tablo["senaryo"]) == {s.baslik for s in SENARYOLAR.values()}
+
+
+def test_rapor_kararlilik_satiri():
+    assert "Kararlılık: %" in rapor(nokta_sorgula(*CAYIROVA))

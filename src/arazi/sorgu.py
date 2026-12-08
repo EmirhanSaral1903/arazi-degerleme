@@ -21,7 +21,7 @@ from shapely.geometry import Point, mapping
 
 from arazi.config import CRS_METRIC, PROCESSED_DIR
 from arazi.mcda import (KATMANLAR, SENARYOLAR, SINIF_ADLARI, SINIF_SINIRLARI, Senaryo,
-                        katman_yolu, kriter_puanlari, sinif_adi, uygunluk)
+                        katman_yolu, kriter_puanlari, puan_ornekleri, sinif_adi, sinif_kodu, uygunluk)
 
 _WGS84_TM30 = Transformer.from_crs("EPSG:4326", CRS_METRIC, always_xy=True)
 
@@ -191,6 +191,41 @@ def _senaryo_degerlendir(senaryo: Senaryo, L: dict, alan: bool, agirliklar: dict
     return SenaryoSonucu(senaryo.ad, senaryo.baslik, puan, sinif_adi(puan, neden is not None), neden, kriterler)
 
 
+@dataclass
+class Kararlilik:
+    oran: float          # rastgele ağırlıklarda sınıfın aynı kaldığı denemelerin oranı (0–1)
+    p05: float           # puanın %5'lik ve %95'lik değerleri: ağırlıklar oynadığında puanın aralığı
+    p95: float
+    dagilim: dict        # sınıf adı → denemelerin yüzdesi
+
+    @property
+    def yorum(self) -> str:
+        if self.oran >= 0.9:
+            return "kararlı"
+        if self.oran >= 0.6:
+            return "kısmen kararlı"
+        return "kararsız"
+
+
+def kararlilik(s: SenaryoSonucu, n: int = 500) -> Kararlilik | None:
+    """Senaryo sonucunun ağırlıklara duyarlılığı. Kısıtlı sonuçlar için None (kısıt ağırlıktan bağımsız).
+
+    Sorgudaki kriter puanları ve kullanılan ağırlıklar üzerinden hesaplanır, veri yeniden okunmaz.
+    """
+    if s.sinif == "Kısıtlı":
+        return None
+    x = [k.puan for k in s.kriterler]
+    w0 = [k.agirlik for k in s.kriterler]
+    carpan = 1 - s.sinif_dagilimi["Kısıtlı"] / 100 if s.sinif_dagilimi else 1.0
+    tohum = sum(map(ord, s.ad))                       # senaryoya özgü ama tekrarlanabilir
+    puanlar = puan_ornekleri(x, w0, carpan, n=n, tohum=tohum)
+    siniflar = sinif_kodu(puanlar)
+    temel = sinif_kodu(s.puan)
+    dagilim = {ad: float(np.mean(siniflar == i) * 100) for i, ad in enumerate(SINIF_ADLARI)}
+    return Kararlilik(float(np.mean(siniflar == temel)), float(np.percentile(puanlar, 5)),
+                      float(np.percentile(puanlar, 95)), {k: v for k, v in dagilim.items() if v > 0})
+
+
 # --------------------------------------------------------------------------------------
 # Genel arayüz
 # --------------------------------------------------------------------------------------
@@ -264,6 +299,10 @@ def rapor(sonuc: Sonuc) -> str:
         if s.sinif_dagilimi:
             dag = ", ".join(f"{ad} %{v:.0f}" for ad, v in s.sinif_dagilimi.items() if v >= 1)
             satirlar.append(f"  Alan dağılımı: {dag}")
+        k = kararlilik(s)
+        if k:
+            satirlar.append(f"  Kararlılık: %{k.oran * 100:.0f} ({k.yorum}). Ağırlıklar ±%10–20 oynadığında "
+                            f"puan {k.p05:.0f}–{k.p95:.0f} aralığında.")
         satirlar.append("")
 
     satirlar.append("Not: Bu rapor açık verilerle yapılmış bir uygunluk modelidir, piyasa değeri değildir. "
@@ -279,6 +318,22 @@ def kriter_tablosu(sonuc: Sonuc, senaryo: str = "konut"):
         "kriter": k.etiket, "ham değer": k.ham, "normalize": round(k.puan, 2),
         "ağırlık %": round(k.agirlik * 100, 1), "katkı": round(k.katki, 1), "kayıp": round(k.kayip, 1),
     } for k in s.kriterler]).set_index("kriter")
+
+
+def csv_tablosu(sonuc: Sonuc):
+    """Üç senaryonun bütün kriterleri tek tabloda (indirilebilir CSV için)."""
+    import pandas as pd
+    satirlar = []
+    for s in sonuc.senaryolar.values():
+        k = kararlilik(s)
+        for kr in s.kriterler:
+            satirlar.append({
+                "senaryo": s.baslik, "senaryo puanı": round(s.puan, 1), "sınıf": s.sinif,
+                "kararlılık %": None if k is None else round(k.oran * 100), "kısıt": s.kisit_nedeni or "",
+                "kriter": kr.etiket, "ham değer": kr.ham, "kriter puanı (0–1)": round(kr.puan, 3),
+                "ağırlık %": round(kr.agirlik * 100, 1), "katkı": round(kr.katki, 2), "kayıp": round(kr.kayip, 2),
+            })
+    return pd.DataFrame(satirlar)
 
 
 def main():

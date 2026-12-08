@@ -33,7 +33,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 4 | Risk ve kısıtlar | COG, kategorik resampling, HAND, kısıt maskesi, maruziyet | ✅ |
 | 5 | Uygunluk analizi | Üyelik fonksiyonları, AHP, WLC, duyarlılık, AUC doğrulama | ✅ |
 | 6 | Nokta ve alan sorgusu | Koordinat/parsel → puan, kriter dökümü, açıklamalı rapor | ✅ |
-| 7 | Web arayüzü | Streamlit + folium, Web Mercator, veri paketleme | ✅ |
+| 7 | Web arayüzü | Streamlit + folium, Web Mercator, veri paketleme, Monte Carlo kararlılık, PDF rapor, test + CI | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -89,9 +89,16 @@ Parsel sorgusu için `--wkt "POLYGON ((...))"` kullan. Ayrıntılar: [docs/06_so
 ## Web arayüzü
 
 Haritaya tıkla ya da bir parsel çiz. Konut, tarım ve GES puanları nedenleriyle birlikte gelir.
-Kenar çubuğundaki **⚖️ Ağırlıkları değiştir** ile kriterlerin önemini kendin belirleyebilirsin.
-Ağırlıklar AHP ile yeniden hesaplanır, harita ve rapor anında güncellenir.
 Her öğenin ne yaptığı ve sayıların nasıl okunacağı: **[Uygulama kılavuzu](#uygulama-kılavuzu)**.
+
+| Özellik | Ne işe yarar |
+|---|---|
+| 🗺️ **Uygunluk haritası** | Konut, tarım veya GES için il genelinde 0–100 puan haritası |
+| 📍 **Nokta ve ⬟ parsel sorgusu** | Tıklanan noktanın ya da çizilen alanın raporu: puan, sınıf, öneri, güçlü ve zayıf yönler, katkı/kayıp dökümü |
+| ⚖️ **Ağırlıkları değiştir** | Kriterlerin önemini kendin ver. AHP ile yeni ağırlıklar, CR kontrolü, harita ve rapor anında güncellenir |
+| 🎯 **Kararlılık** | "Ağırlıklar biraz farklı olsaydı sonuç değişir miydi?" Monte Carlo ile her yer için güven ölçüsü, haritada ayrı katman |
+| 🔀 **Karşılaştırma** | En fazla üç yeri yan yana koy: puanlar, kriterler ve farkı en çok yaratan kriterler |
+| 📥 **Rapor indirme** | İki sayfalık PDF (puanlar, kararlılık, küçük haritalar, kriter dökümü), Excel'de açılan CSV, düz metin |
 
 **Canlı:** <https://arazi-degerleme.streamlit.app/>. Uzun süre kullanılmazsa uyku moduna geçer, ilk açılış ~30 sn sürebilir.
 
@@ -149,6 +156,7 @@ Puan şöyle hesaplanır:
 | **Haritada gösterilen senaryo** | Haritadaki renkli katmanı değiştirir. Rapor her zaman üç senaryoyu birden gösterir. Burada seçilen senaryonun ayrıntısı açık gelir. |
 | **Seçim modu: Nokta** | Haritaya tıklanan noktanın raporu çıkar. Tek bir 30 m × 30 m pikseli değerlendirir. |
 | **Seçim modu: Parsel** | Haritanın sol üstünde çizim araçları belirir: ⬟ çokgen (köşelere tek tek tıkla, ilk noktaya tıklayarak veya *Finish* ile bitir) ve ▭ dikdörtgen (sürükle). Çizilen alanın ortalama raporu çıkar. Parsel ölçeğindeki kararlar için nokta sorgusundan daha güvenilirdir. |
+| **Harita katmanı** | *Uygunluk puanı* (varsayılan) veya *Kararlılık*. Kararlılık aşağıda ayrıca anlatılıyor. |
 | **Katman saydamlığı** | Renkli katmanın opaklığı. Düşürünce altlıktaki yolları ve yerleşimleri görmek kolaylaşır. |
 | **⚖️ Ağırlıkları değiştir** | Aşağıda, "Ağırlıkları değiştirmek" başlığında ayrıca anlatılıyor. |
 | **Renkler** | Puan sınıfları: Çok uygun (80–100), Uygun (60–80), Orta (40–60), Düşük (20–40), Uygun değil (0–20), Kısıtlı. |
@@ -158,8 +166,8 @@ Puan şöyle hesaplanır:
 
 **Başlık:** Noktanın ilçesi ve koordinatı. Parselde ilçe ve alan (hektar; 1 ha = 10.000 m²).
 
-**Üç puan kartı:** Her senaryonun puanı ve sınıfı. Parselde puan, alandaki tüm piksellerin ortalamasıdır.
-Kısıtlı pikseller ortalamaya 0 olarak girer. Alanın yarısından fazlası kısıtlıysa sınıf "Kısıtlı" yazar.
+**Üç puan kartı:** Her senaryonun puanı, sınıfı ve kararlılığı (🎯 %72 kısmen kararlı gibi). Parselde puan, alandaki tüm
+piksellerin ortalamasıdır. Kısıtlı pikseller ortalamaya 0 olarak girer. Alanın yarısından fazlası kısıtlıysa sınıf "Kısıtlı" yazar.
 
 **Öneri:** Kısıtlı olmayan senaryolar arasında puanı en yüksek olan. "Burası en çok neye elverişli?" sorusunun cevabıdır,
 "buraya mutlaka bu yapılmalı" anlamına gelmez. Üç senaryo da kısıtlıysa kırmızı uyarı çıkar.
@@ -174,7 +182,18 @@ Kısıtlı pikseller ortalamaya 0 olarak girer. Alanın yarısından fazlası k�
 | **Katkı / kayıp grafiği** | Her kriter için yeşil çubuk puana **katkıyı**, turuncu çubuk **kaybı** gösterir. Bir kriterin iki çubuğunun toplamı o kriterin ağırlığına eşittir. Yeşil çubukların toplamı puanı verir. |
 | **Tablo** | *ham değer*: ölçülen değer. *normalize*: 0–1 kriter puanı. *ağırlık %*. *katkı* = ağırlık × normalize × 100. *kayıp* = ağırlık × (1 − normalize) × 100. |
 | **Alan dağılımı** (parsel) | Parselin yüzde kaçının hangi sınıfta olduğu, ör. "Kısıtlı %21, Uygun %45, Çok uygun %30". Ortalama tek başına yanıltıcı olabilir: Yarısı çok iyi, yarısı kısıtlı bir parsel ile her yeri orta olan bir parsel benzer ortalama alabilir. |
+| 🎯 **Kararlılık** | Ağırlıklar rastgele oynatıldığında puanın hangi aralıkta kaldığı ve denemelerin yüzde kaçında hangi sınıfın çıktığı. Aşağıda ayrıca anlatılıyor. |
 | **Düz metin rapor** | Aynı raporun kopyalanabilir metin hali. Komut satırındaki `python -m arazi.sorgu` çıktısının aynısıdır. |
+
+**📌 Karşılaştırmaya ekle:** Bu yeri *Karşılaştırma* sekmesine ekler (aşağıda anlatılıyor).
+
+**📥 Raporu indir:**
+
+| Düğme | Ne indirir |
+|---|---|
+| **📄 PDF hazırla → ⬇️ PDF** | İki sayfalık A4 rapor. 1. sayfa: konum, üç senaryonun puanı, sınıfı, kararlılığı ve puan aralığı, öneri, seçimin çevresini gösteren üç küçük uygunluk haritası. 2. sayfa: her senaryo için katkı/kayıp grafiği, güçlü ve zayıf yönler. Özel ağırlık kullanıldıysa raporda not düşülür. PDF bir kez hazırlanır, sonra düğme indirmeye dönüşür. |
+| **⬇️ CSV** | Üç senaryonun bütün kriterleri tek tabloda: ham değer, kriter puanı, ağırlık, katkı, kayıp, kararlılık. `;` ayraçlı ve Türkçe karakterli, Excel'de doğrudan açılır. |
+| **⬇️ Metin** | Düz metin rapor (`.txt`). |
 
 **Örnek okuma:** Gölcük kıyısı konut için **77** alıyor. Düz (eğim %2), ana yola 30 m, dereden uzak. Ama diri faya 1,1 km.
 Fay kriterinin ağırlığı %22,7 ve puanı ~0 olduğu için tek başına **~22 puan** kaybettiriyor. Diğer kriterler neredeyse tam puanlı.
@@ -194,6 +213,51 @@ Hangi kriterin ne kadar önemli olduğu bilimsel bir sabit değil, bir **değer 
 
 **Denemeye değer:** Konutta *Faya uzaklık* önemini 8'den 1'e indir. Gölcük kıyısı 77'den 98'e çıkar, körfez kıyısı yeşile döner.
 Model "en uygun yer" hakkında kesin bir cevap vermez. Cevap, risk konusunda ne kadar temkinli olduğuna bağlıdır.
+
+### Kararlılık (🎯): Bu sonuca ne kadar güvenebilirim?
+
+Ağırlıklar bir değer yargısı olduğu için "ağırlıklar biraz farklı olsaydı sonuç değişir miydi?" sorusu önemlidir.
+Kararlılık bunu **Monte Carlo** yöntemiyle ölçer:
+
+1. Kullanılan ağırlıklar (varsayılan ya da senin verdiğin) **500 kez rastgele bozulur**. Dirichlet dağılımı kullanılır:
+   Her denemede ağırlıklar ortalamaları etrafında ~%10–20 oynar, toplamları yine %100'dür.
+2. Her denemede puan yeniden hesaplanır.
+3. **Kararlılık oranı** = denemelerin yüzde kaçında sınıfın aynı kaldığı.
+
+| Oran | Yorum |
+|---|---|
+| ≥ %90 | **Kararlı.** Ağırlıklar biraz değişse de sonuç aynı. |
+| %60–90 | **Kısmen kararlı.** Puan bir sınıf sınırına yakın, sınıf ağırlık seçimine bağlı. |
+| < %60 | **Kararsız.** Sonuç büyük ölçüde ağırlık seçimine bağlı, temkinli yorumla. |
+
+**Puan aralığı** (ör. 70–84): Denemelerin %90'ının düştüğü aralık (%5 ve %95'lik değerler).
+Kısıtlı yerlerin kararlılığı hesaplanmaz, çünkü kısıt ağırlıktan bağımsızdır.
+
+**Örnek:** Çayırova platosu konut için 92, kararlılık %100: Hangi makul ağırlık seçilirse seçilsin "çok uygun".
+Gölcük kıyısı 77, kararlılık ~%72, puan aralığı 70–84: Denemelerin ~%28'inde "çok uygun" çıkıyor.
+Yani Gölcük'ün sınıfı, faya ne kadar önem verildiğine bağlı.
+
+**Kararlılık haritası:** Kenar çubuğunda *Harita katmanı → Kararlılık* seçilince her pikselin kararlılığı gösterilir
+(200 deneme). Sarı kararlı, koyu mor kararsız, gri kısıtlı. Kararsız piksellerin çoğu iki sınıfın sınırındaki
+şeritlerde toplanır. Konutta kısıtsız alanın %61'i kararlı, %8'i kararsız. Özel ağırlık verilince harita o ağırlıklar
+etrafında yeniden hesaplanır (birkaç saniye).
+
+### Karşılaştırma (🔀)
+
+İki ya da üç yeri yan yana koymak için:
+
+1. Bir yeri seç (nokta veya parsel), raporda **📌 Karşılaştırmaya ekle**'ye bas. Yer haritada mor bir harfle (A, B, C) işaretlenir.
+2. Başka bir yer seçip onu da ekle. En fazla üç yer tutulur, dördüncü eklenince en eski çıkar.
+3. **🔀 Karşılaştırma** sekmesine geç.
+
+| Bölüm | Ne gösterir |
+|---|---|
+| **Yer listesi** | Her yerin harfi, türü ve konumu. ✕ ile tek tek çıkarılabilir. |
+| **Puanlar** | Satırlar senaryo, sütunlar yer. Her hücrede puan, sınıf (renkli) ve kararlılık. Altında her senaryo için en uygun yer. |
+| **Kriterler** | Seçilen senaryonun kriter puanları (0–1) yan yana çubuk grafikte ve ham değerler tabloda. |
+| **Farkı en çok yaratan kriterler** | Puan farkını en çok açıklayan kriterler, ör. "Faya uzaklık: B 20, A 0 puan alıyor → 19 puan fark (B: diri faya 13,1 km; A: 1,1 km)". 3 puandan küçük farklar listelenmez. |
+
+Karşılaştırma da aktif ağırlıklarla hesaplanır. Ağırlık değiştirince tablolar güncellenir.
 
 ### Kriterler ne demek?
 
@@ -258,9 +322,32 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-36 test: üyelik fonksiyonları, AHP tutarlılığı, kısıtlar, referans noktaların puanları (Çayırova 92, Gölcük 77),
-özel ağırlıklar ve web haritasının hazır PNG'lerle aynı olması. Testler repodaki web veri paketiyle çalışır,
-her push'ta GitHub Actions'ta otomatik koşar.
+45 test. Kapsadıkları:
+
+- üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
+- referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
+- Monte Carlo kararlılığı (Çayırova kararlı, Gölcük kısmen kararlı, kısıtlı yer için hesap yok),
+- CSV ve PDF raporu (PDF iki sayfa mı),
+- anlık hesaplanan uygunluk ve kararlılık haritalarının repodaki hazır PNG'lerle piksel piksel aynı olması.
+
+Testler repodaki web veri paketiyle çalışır, her push'ta GitHub Actions'ta otomatik koşar.
+
+## Aşama 7'de neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| Web veri paketi | 13 katman yuvarlanıp sıkıştırıldı (77 MB → 21,8 MB). Notebook çalıştırmadan uygulama açılıyor | [docs/07_web.md](docs/07_web.md) |
+| Web arayüzü | Streamlit + folium: harita, nokta ve parsel sorgusu, açıklamalı rapor | `web/app.py` |
+| Yayına alma | Streamlit Community Cloud, GitHub'a her push'ta otomatik güncellenir | [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/) |
+| Ağırlık kaydırıcıları | Kullanıcı önem puanı verir, AHP ağırlıkları ve harita anında yeniden hesaplanır | `mcda.onemlerden_agirliklar` |
+| Kararlılık | Monte Carlo (Dirichlet) ile her yerin ve her pikselin ağırlıklara duyarlılığı | `mcda.kararlilik_orani`, `sorgu.kararlilik` |
+| Karşılaştırma | Üç yere kadar yan yana puan, kriter ve fark analizi | `web/app.py` |
+| Rapor indirme | matplotlib ile iki sayfalık PDF, CSV, metin | `src/arazi/pdf_rapor.py` |
+| Testler ve CI | 45 pytest testi, GitHub Actions | `tests/`, `.github/workflows/test.yml` |
+| Demo GIF | Playwright ile otomatik kayıt | `docs/img/demo.gif` |
+
+Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita görünümü, bulutta eski modül ve önbellek)
+[docs/07_web.md](docs/07_web.md)'de anlatılıyor.
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 

@@ -56,16 +56,40 @@ Arayüz bunu kullanıcının kendisinin görmesini sağlıyor:
   "önce puanla, sonra taşı" piksel piksel aynı sonucu veriyor. Bunu bir test kontrol ediyor.
 - Örnek: Gölcük kıyısı (40,717 / 29,820) varsayılan ağırlıkla 77. Fay önemi 8 → 1 olunca 98.
 
+## Kararlılık (Monte Carlo)
+
+Aşama 5'teki duyarlılık analizi uygulamaya taşındı. Ağırlıklar Dirichlet dağılımıyla (yoğunluk 100, ortalama = kullanılan ağırlıklar)
+rastgele bozulup puan yeniden hesaplanıyor. Kararlılık = sınıfın aynı kaldığı denemelerin oranı.
+
+- **Nokta ve parsel:** 500 deneme, veri yeniden okunmadan sorgudaki kriter puanlarıyla (~1 ms).
+  Parselde puan = (1 − kısıtlı oran) × Σ ağırlık × (kısıtsız kısmın kriter ortalaması) olduğu için aynı formül parsele de uygulanabiliyor.
+- **Harita:** 200 deneme, web ızgarasında, `scripts/web_veri.py` tarafından önceden hesaplanıp PNG olarak saklanıyor.
+  Özel ağırlıkta anlık hesaplanıyor. Konutta kısıtsız alanın %61'i kararlı (≥ %90), %8'i kararsız (< %60).
+- Tohum sabit olduğu için aynı yer her seferinde aynı kararlılığı alıyor.
+
+## Rapor indirme
+
+- **PDF** ([`src/arazi/pdf_rapor.py`](../src/arazi/pdf_rapor.py)): Ek bağımlılık yok, matplotlib `PdfPages`.
+  Küçük haritalar web katmanından (EPSG:3857) seçimin çevresinden kesilip ilçe sınırlarıyla çiziliyor.
+  Üretimi ~1–2 sn sürdüğü için her yeniden çalıştırmada değil, "PDF hazırla" düğmesine basınca üretiliyor ve önbelleğe alınıyor.
+- **CSV:** `sorgu.csv_tablosu`, `;` ayraçlı, ondalık virgüllü, UTF-8 BOM'lu. Türkçe Excel'de doğrudan açılıyor.
+
+## Karşılaştırma
+
+Seçimler `st.session_state`'te tutuluyor (en fazla 3, harf etiketli). Haritada mor harfli işaretler olarak dinamik grupta çiziliyor.
+"Farkı en çok yaratan kriterler", yerler arasındaki **katkı** farkına göre sıralanıyor. Ham değer farkı yanıltıcı olabilir,
+çünkü bir kriter düşük ağırlıklıysa büyük ham fark puana az yansır.
+
 ## Testler
 
-`uv run pytest`: 36 test, repodaki web veri paketiyle çalışır ve her push'ta GitHub Actions'ta koşar
+`uv run pytest`: 45 test, repodaki web veri paketiyle çalışır ve her push'ta GitHub Actions'ta koşar
 ([`.github/workflows/test.yml`](../.github/workflows/test.yml)).
 
 | Dosya | Ne kontrol ediyor |
 |---|---|
 | `tests/test_mcda.py` | Üyelik fonksiyonları 0–1 aralığında, AHP tutarlı matriste CR = 0, senaryo CR < 0,10, kısıt = 0, il dışı = NaN |
-| `tests/test_sorgu.py` | Referans puanlar (Çayırova 92/87/86, Gölcük 77), katkı + kayıp = 100, deniz ve il dışı hatası, alan sorgusu |
-| `tests/test_webharita.py` | Renklendirme, harita sınırları, anlık hesaplanan harita = repodaki PNG |
+| `tests/test_sorgu.py` | Referans puanlar (Çayırova 92/87/86, Gölcük 77), katkı + kayıp = 100, deniz ve il dışı hatası, alan sorgusu, kararlılık, CSV |
+| `tests/test_webharita.py` | Renklendirme, harita sınırları, anlık hesaplanan uygunluk ve kararlılık haritası = repodaki PNG, PDF iki sayfa |
 
 Son test bir **bayatlık alarmı**: Model değişip `scripts/web_veri.py` yeniden çalıştırılmazsa kırmızıya döner.
 
@@ -95,6 +119,10 @@ Kategorik katmanlar (arazi örtüsü, kısıt) aynen kaldı.
 5. **Bulanık pikseller:** Yakınlaşınca tarayıcı 80 m pikselleri yumuşatıyordu. `pixelated=True` ile raster olduğu belli, net kareler.
 6. **"Varsayılana dön" kaydırıcıyı sıfırlamıyordu:** Puan sıfırlanıyor ama form içindeki kaydırıcı eski değeri gösteriyordu.
    Widget durumunu silmek yerine varsayılan değeri yazmak gerekti.
+7. **Bulutta eski modül ve önbellek:** Streamlit Cloud yeni commit'i çekince sadece `app.py`'yi yeniden çalıştırıyor.
+   `src/arazi` modülleri bellekte eski haliyle kalıyor (yeni fonksiyon → `ImportError`) ve `st.cache_data` eski
+   `katmanlar.json`'u vermeye devam ediyordu. Uygulama artık model ve katman dosyalarının değişme zamanına bakıyor.
+   Değiştiyse modülleri yeniden yüklüyor ve önbellekleri temizliyor.
 
 ## Yayına alma (Streamlit Community Cloud, ücretsiz)
 
@@ -128,9 +156,10 @@ Not: Ücretsiz uygulamalar bir süre kullanılmazsa uyku moduna geçer. İlk aç
 
 ## Kendin dene
 
-1. Ağırlık kaydırıcılarıyla Gölcük, Kartepe ve Başiskele'nin "çok uygun" alana girmesi için fay öneminin kaça inmesi gerekiyor?
-2. Alan raporunu CSV veya PDF olarak indirme düğmesi ekle (`st.download_button`).
-3. Parsel modunda çizilen alanın sınıf dağılımını pasta grafikle göster.
+1. Kararlılık haritasında en kararsız şeritler nerede? Uydu altlığıyla bak: Hangi arazi tipine denk geliyor?
+2. Ağırlık kaydırıcılarıyla Gölcük, Kartepe ve Başiskele'nin "çok uygun" alana girmesi için fay öneminin kaça inmesi gerekiyor?
+3. PDF raporuna seçimin uydu görüntüsünü ekle.
+4. Parsel modunda çizilen alanın sınıf dağılımını pasta grafikle göster.
 
 ## Öğrendiklerim
 

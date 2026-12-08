@@ -235,3 +235,64 @@ def sinif_adi(puan: float, kisitli: bool = False) -> str:
         if alt <= puan < ust:
             return ad
     return "—"
+
+
+def sinif_kodu(puan):
+    """Puan → sınıf sırası (0 uygun değil … 4 çok uygun)."""
+    return np.digitize(puan, SINIF_SINIRLARI[1:-1])
+
+
+# --------------------------------------------------------------------------------------
+# Kararlılık (Monte Carlo duyarlılık analizi)
+# --------------------------------------------------------------------------------------
+# Ağırlıklar öznel. "Ağırlıklar biraz farklı olsaydı bu yerin sınıfı değişir miydi?" sorusunu cevaplamak için
+# ağırlıkları kullanılan değerlerin etrafında rastgele bozuyoruz (Dirichlet dağılımı) ve puanı yeniden hesaplıyoruz.
+# Yoğunluk 100: ağırlıklar ortalamaları etrafında ~%10–20 oynar (Aşama 5'teki analizle aynı).
+KARARLILIK_YOGUNLUK = 100
+KARARLILIK_DENEME = 500
+
+
+def agirlik_ornekleri(w0, n: int = KARARLILIK_DENEME, yogunluk: float = KARARLILIK_YOGUNLUK, tohum: int = 42):
+    """(n, kriter) rastgele ağırlık seti. Her satırın toplamı 1, ortalaması w0."""
+    return np.random.default_rng(tohum).dirichlet(np.asarray(w0, dtype=float) * yogunluk, size=n)
+
+
+def puan_ornekleri(x, w0, carpan: float = 1.0, **kw) -> np.ndarray:
+    """Tek bir yerin kriter puanları (x, 0–1) için n rastgele ağırlıkla puanlar (0–100).
+
+    carpan: alan sorgusunda (1 − kısıtlı oran). Kısıtlı pikseller 0 puanla ortalamaya girdiği için
+    alan puanı = carpan × Σ ağırlık × (kısıtsız kısmın kriter ortalaması) × 100.
+    """
+    return agirlik_ornekleri(w0, **kw) @ np.asarray(x, dtype=float) * 100 * carpan
+
+
+def kararlilik_orani(X, w0, parca: int = 100_000, **kw) -> np.ndarray:
+    """Her piksel için: rastgele ağırlıklarda sınıfının kullanılan ağırlıktaki sınıfla aynı kalma oranı (0–1).
+
+    X: (kriter, piksel) normalize kriter puanları. Bellek için pikseller parça parça işlenir.
+    """
+    X = np.nan_to_num(np.asarray(X, dtype="float32"))
+    W = agirlik_ornekleri(w0, **kw).astype("float32")
+    w0 = np.asarray(w0, dtype="float32")
+    sonuc = np.empty(X.shape[1], dtype="float32")
+    for i in range(0, X.shape[1], parca):
+        x = X[:, i:i + parca]
+        temel = sinif_kodu(w0 @ x * 100)
+        sonuc[i:i + parca] = (sinif_kodu(W @ x * 100) == temel).mean(axis=0)
+    return sonuc
+
+
+def kararlilik_haritasi(senaryo: Senaryo, L: dict, agirliklar: dict | None = None, n: int = 200) -> np.ndarray:
+    """Her piksel için kararlılık oranı (0–1). Kısıtlı pikseller −1, veri dışı NaN."""
+    agirliklar = agirliklar or senaryo.agirliklar
+    norm = kriter_puanlari(senaryo, L)
+    gecerli = ~np.isnan(L["egim"])
+    kisitli = np.asarray(senaryo.kisit(L)) & gecerli
+    serbest = gecerli & ~kisitli
+    X = np.stack([norm[k.ad][serbest] for k in senaryo.kriterler])
+    w0 = [agirliklar[k.ad] for k in senaryo.kriterler]
+    sonuc = np.full(L["egim"].shape, np.nan, dtype="float32")
+    sonuc[kisitli] = -1
+    sonuc[serbest] = kararlilik_orani(X, w0, n=n, tohum=sum(map(ord, senaryo.ad)))
+    return sonuc
+

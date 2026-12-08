@@ -109,3 +109,22 @@ def test_sinif_adi(puan, ad):
 
 def test_sinif_adi_kisitli():
     assert sinif_adi(95, kisitli=True) == "Kısıtlı"
+
+
+# --- Kararlılık (Monte Carlo) -----------------------------------------------------------
+def test_agirlik_ornekleri_gecerli():
+    from arazi.mcda import agirlik_ornekleri
+    w0 = list(SENARYOLAR["konut"].agirliklar.values())
+    W = agirlik_ornekleri(w0, n=2000)
+    assert W.shape == (2000, len(w0))
+    assert np.allclose(W.sum(axis=1), 1)
+    assert W.mean(axis=0) == pytest.approx(w0, abs=0.01)     # Dirichlet ortalaması = w0
+
+
+def test_kararlilik_orani_uc_durumlar():
+    from arazi.mcda import kararlilik_orani
+    w0 = [0.5, 0.5]
+    X = np.array([[1.0, 0.7], [1.0, 0.9]])   # 1. piksel: her ağırlıkta 100 → hep aynı sınıf
+    oran = kararlilik_orani(X, w0, n=300)    # 2. piksel: 80 sınırında → sınıfı sık sık değişir
+    assert oran[0] == 1.0
+    assert 0.2 < oran[1] < 0.8

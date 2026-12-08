@@ -54,7 +54,22 @@ def renklendir(puan: np.ndarray) -> np.ndarray:
     return rgba
 
 
-def png_bayt(puan: np.ndarray, optimize: bool = False) -> bytes:
+_KARARLILIK_RENK = matplotlib.colormaps["viridis"]
+KARARLILIK_ALT = 0.3   # bu oran ve altı en koyu renk
+
+
+def renklendir_kararlilik(oran: np.ndarray) -> np.ndarray:
+    """Kararlılık oranı (0–1) → RGBA. Koyu mor = kararsız, sarı = kararlı. Kısıtlı (−1) gri, veri yok saydam."""
+    rgba = (_KARARLILIK_RENK(np.clip((np.nan_to_num(oran) - KARARLILIK_ALT) / (1 - KARARLILIK_ALT), 0, 1)) * 255
+            ).astype("uint8")
+    rgba[..., 3] = 200
+    rgba[oran < 0] = (150, 150, 150, 110)
+    rgba[np.isnan(oran)] = (0, 0, 0, 0)
+    return rgba
+
+
+def png_bayt(puan: np.ndarray, optimize: bool = False, kararlilik: bool = False) -> bytes:
+    rgba = renklendir_kararlilik(puan) if kararlilik else renklendir(puan)
     tampon = io.BytesIO()
-    Image.fromarray(renklendir(puan), "RGBA").save(tampon, format="PNG", optimize=optimize)
+    Image.fromarray(rgba, "RGBA").save(tampon, format="PNG", optimize=optimize)
     return tampon.getvalue()

@@ -46,3 +46,26 @@ def test_anlik_harita_hazir_png_ile_ayni(web_L, ad):
     hazir = np.array(Image.open(KATMANLAR_DIR / f"uygunluk_{ad}.png"))
     assert anlik.shape == hazir.shape
     assert (anlik == hazir).all()
+
+
+@pytest.mark.parametrize("ad", list(SENARYOLAR))
+def test_kararlilik_haritasi_hazir_png_ile_ayni(web_L, ad):
+    """Özel ağırlıkta kararlılık haritası da anlık hesaplanıyor. Varsayılanla repodaki PNG çıkmalı."""
+    from arazi.mcda import kararlilik_haritasi
+    anlik = np.array(Image.open(io.BytesIO(png_bayt(kararlilik_haritasi(SENARYOLAR[ad], web_L), kararlilik=True))))
+    hazir = np.array(Image.open(KATMANLAR_DIR / f"kararlilik_{ad}.png"))
+    assert (anlik == hazir).all()
+
+
+def test_pdf_rapor(web_L):
+    import geopandas as gpd
+    from arazi.pdf_rapor import pdf_rapor
+    from arazi.sorgu import nokta_sorgula
+    from arazi.webharita import web_izgarasi
+    _, profil = oku(katman_yolu("egim"))
+    tr, _, _ = web_izgarasi(profil)
+    rgba = {ad: np.array(Image.open(KATMANLAR_DIR / f"uygunluk_{ad}.png")) for ad in SENARYOLAR}
+    ilceler = gpd.read_file(KATMANLAR_DIR.parent / "veri" / "kocaeli_vektor.gpkg", layer="ilceler").to_crs(3857)
+    pdf = pdf_rapor(nokta_sorgula(40.7170, 29.8200), ("nokta", (40.7170, 29.8200)), rgba, tr, ilceler)
+    assert pdf[:5] == b"%PDF-"
+    assert pdf.count(b"/Type /Page") - pdf.count(b"/Type /Pages") == 2   # özet + kriter dökümü

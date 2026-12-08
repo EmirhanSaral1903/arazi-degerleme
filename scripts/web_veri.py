@@ -23,7 +23,7 @@ import geopandas as gpd  # noqa: E402
 import numpy as np  # noqa: E402
 import rasterio  # noqa: E402
 
-from arazi.mcda import KATMANLAR, SENARYOLAR, katman_yolu, uygunluk  # noqa: E402
+from arazi.mcda import KATMANLAR, SENARYOLAR, kararlilik_haritasi, katman_yolu, uygunluk  # noqa: E402
 from arazi.raster import oku  # noqa: E402
 from arazi.webharita import enlem_boylam_sinirlari, png_bayt, webe_tasi  # noqa: E402
 
@@ -68,13 +68,24 @@ def harita_katmanlari():
     KATMAN_HEDEF.mkdir(parents=True, exist_ok=True)
     L = {ad: oku(katman_yolu(ad))[0] for ad in KATMANLAR}
     _, profil = oku(katman_yolu("egim"))
+    L_web = {ad: webe_tasi(dizi, profil) for ad, dizi in L.items()}
     bilgi = {}
     for ad, senaryo in SENARYOLAR.items():
         hedef = webe_tasi(uygunluk(senaryo, L), profil)
         dosya = KATMAN_HEDEF / f"uygunluk_{ad}.png"
         dosya.write_bytes(png_bayt(hedef, optimize=True))
-        bilgi[ad] = {"baslik": senaryo.baslik, "dosya": dosya.name, "sinirlar": enlem_boylam_sinirlari(profil)}
         print(f"{dosya.name:22s} {hedef.shape[1]}×{hedef.shape[0]}  {dosya.stat().st_size / 1e6:.1f} MB")
+
+        # Kararlılık (Monte Carlo) web ızgarasında hesaplanır: 30 m'de 200 deneme gereksiz yavaş,
+        # ve nearest örnekleme sayesinde web ızgarasındaki her piksel 30 m'lik bir pikselin aynısı
+        oran = kararlilik_haritasi(senaryo, L_web)
+        k_dosya = KATMAN_HEDEF / f"kararlilik_{ad}.png"
+        k_dosya.write_bytes(png_bayt(oran, optimize=True, kararlilik=True))
+        serbest = oran[oran >= 0]
+        print(f"{k_dosya.name:22s} kararlı (≥%90) %{np.mean(serbest >= 0.9) * 100:.0f}, "
+              f"kararsız (<%60) %{np.mean(serbest < 0.6) * 100:.0f}  {k_dosya.stat().st_size / 1e6:.1f} MB")
+        bilgi[ad] = {"baslik": senaryo.baslik, "dosya": dosya.name, "kararlilik_dosya": k_dosya.name,
+                     "sinirlar": enlem_boylam_sinirlari(profil)}
     (KATMAN_HEDEF / "katmanlar.json").write_text(json.dumps(bilgi, ensure_ascii=False, indent=2), encoding="utf-8")
 
 

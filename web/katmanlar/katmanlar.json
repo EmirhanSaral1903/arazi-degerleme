@@ -2,6 +2,7 @@
   "konut": {
     "baslik": "Konut",
     "dosya": "uygunluk_konut.png",
+    "kararlilik_dosya": "kararlilik_konut.png",
     "sinirlar": [
       [
         40.520922354108706,
@@ -16,6 +17,7 @@
   "tarim": {
     "baslik": "Tarım",
     "dosya": "uygunluk_tarim.png",
+    "kararlilik_dosya": "kararlilik_tarim.png",
     "sinirlar": [
       [
         40.520922354108706,
@@ -30,6 +32,7 @@
   "ges": {
     "baslik": "Güneş enerjisi (GES)",
     "dosya": "uygunluk_ges.png",
+    "kararlilik_dosya": "kararlilik_ges.png",
     "sinirlar": [
       [
         40.520922354108706,
