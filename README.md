@@ -17,6 +17,7 @@ Ege, Akdeniz, Anadolu).
 | Trabzon | Karadeniz | 0,96 | Medyan eğim %47, fındık uydu verisinde "orman". İle özgü ayarlar: eğim eşikleri, ağaç tarımı, heyelan. [docs/12](docs/12_trabzon.md), [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
+| Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 
 **🌐 Canlı uygulama: [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/)** · Haritaya tıkla ya da parsel çiz, uygunluk raporunu gör.
 
@@ -55,6 +56,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 14 | İzmir | İlk Ege ili, TM27, büyük il, örneklem büyüklüğünün doğrulamaya etkisi (GES) | ✅ |
 | 15 | Antalya | İlk Akdeniz ili, büyük il için web ızgarası, sınıf karışıklığının (sera) doğrulamaya etkisi | ✅ |
 | 16 | Seralar | Gönüllü veriyle (OSM) uydu sınıflandırmasını düzeltme, tahmini ölçerek sınama | ✅ |
+| 17 | Balıkesir | Üçüncü Marmara ili (TM27), altı ilde fay kriterinin karşılaştırması | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -455,7 +457,7 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-87 test. Kapsadıkları:
+90 test. Kapsadıkları:
 
 - üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
 - referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
@@ -473,7 +475,8 @@ uv run pytest
 - ile özgü ayarlar: ayarsız illerin varsayılan modeli kullanması, Trabzon'un eşikleri ve heyelan kriteri, düz yerde
   heyelan cezası olmaması, yanlış eşik adında hata,
 - İzmir: TM27, Torbalı referansı, doğrulamanın yapısı (GES örneği, fayın ters çalışması),
-- Antalya: Aksu ve Kumluca referansları (seranın bilinen sorunu), fayın doğru yönde olması, büyük ilde web ızgarası.
+- Antalya: Aksu ve Kumluca referansları (seranın sınıfı), fayın doğru yönde olması, büyük ilde web ızgarası,
+- Balıkesir: TM27, Gönen ve Ayvalık referansları (fay kaybı), fayın ters çalışması.
 
 Testler repodaki web veri paketiyle çalışır, her push'ta GitHub Actions'ta otomatik koşar.
 
@@ -560,16 +563,20 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Eğim | Trabzon'da konut %10–40 (Marmara %5–25), tarım %15–50 (%8–25). Yapılaşmış alanın eğim dağılımından | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
+| Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 | Ağaç tarımı | 800 m altındaki ağaç örtüsü fındık/çay sayılıyor (kod 41, ilin %34'ü). Tarımda kısıtlı alan %73 → %39 | `src/arazi/hazirlik.py` |
 | Eğim sınırı | Konutta %60'tan dik yer kısıtlı (yapıların %99'u %58'den düz). WLC telafi edici: dik yamaç diğer kriterlerle orta puan alıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
+| Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 | Heyelan | NASA LHASA (1 km) konutta önem 7 ile. Düz yerde etkisiz: 1 km'lik hücre yamacı düz kıyıya taşıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
+| Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 | Doğrulama | Tarım AUC 0,92 → 0,55: Hedefte artık fındık var, model onu çayırdan ayıramıyor (daha dürüst sonuç) | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
+| Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 | Testler | 2 yeni test (toplam 80) | `tests/test_iller.py` |
 
 ## Aşama 14'te neler yapıldı?
@@ -601,6 +608,15 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Örtü altı tarım | OSM'deki 76.665 sera poligonunun içi yeni sınıf (42, 157 km²). Tarımda tam puan, artık "yapı" diye kısıtlı değil | `src/arazi/hazirlik.py` |
 | Doğrulama | Seralar yeni yapılaşma hedefinden çıkarıldı (−%14). Konut AUC 0,943 → 0,942: "şişkin" tahmini yanlıştı | [docs/16](docs/16_sera.md) |
 | Sınır | Yalnızca OSM'de çizilmiş seralar düzeliyor. Sera konutta ve GES'te hâlâ yüksek puanlı | [docs/16](docs/16_sera.md) |
+
+## Aşama 17'de neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| Balıkesir | Üçüncü Marmara ili, TM27, 14.571 km², iki denize kıyı. ~20 dakikada hazırlandı, web paketi 98 MB. Kod değişikliği ve model ayarı gerekmedi | `web/iller/balikesir/` |
+| Doğrulama | Konut 0,84, tarım 0,80, GES 0,60 (38 santral) | [docs/17](docs/17_balikesir.md) |
+| Fay | Yeni yapılaşmanın %53'ü faya 5 km'den yakın (alanın %32'si). Altı ilin karşılaştırması: fay yalnızca Antalya'da doğru yönde | [docs/17](docs/17_balikesir.md) |
+| Testler | 2 yeni test (toplam 90) | `tests/test_iller.py` |
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 

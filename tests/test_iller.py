@@ -187,3 +187,22 @@ def test_buyuk_ilde_web_izgarasi_kabalasir():
         tr, w, h = web_izgarasi(oku(katman_yolu("egim", il))[1])
         assert w * h <= WEB_EN_COK
         assert (tr.a == WEB_PIKSEL) == (il == "kocaeli")        # küçük il 80 m'de kalıyor (hazır PNG'ler değişmedi)
+
+
+# --- Balıkesir ----------------------------------------------------------------------------
+def test_balikesir_referans_noktalar():
+    from arazi.sorgu import nokta_sorgula
+    assert il_bilgisi("balikesir").crs == "EPSG:5253" and senaryolar("balikesir") is SENARYOLAR
+    gonen = nokta_sorgula(40.105, 27.65, il="balikesir")       # düz ilçe merkezi, faya 2,4 km
+    k = gonen.senaryolar["konut"]
+    assert gonen.ilce == "Gönen" and k.puan == pytest.approx(79, abs=1)
+    assert next(x for x in k.kriterler if x.ad == "fay").kayip > 15
+    ayvalik = nokta_sorgula(39.32, 26.70, il="balikesir")      # Ege kıyısı, faydan uzak
+    assert ayvalik.ilce == "Ayvalık" and ayvalik.senaryolar["konut"].puan > k.puan
+
+
+def test_balikesir_dogrulama():
+    r = json.loads((web_dizini("balikesir") / "katmanlar" / "dogrulama.json").read_text(encoding="utf-8"))
+    assert set(r) == {"konut", "tarim", "ges"} and r["konut"]["auc"] > 0.8
+    assert r["konut"]["kriter_auc"]["fay"] < 0.45               # Kocaeli ve İzmir gibi: yapılaşma faya yakın ovalarda
+    assert r["konut"]["fay_5km"]["hedef_payi"] > r["konut"]["fay_5km"]["alan_payi"]

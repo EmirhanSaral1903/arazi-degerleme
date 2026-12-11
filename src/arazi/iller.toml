@@ -64,3 +64,10 @@ ornek = [36.9300, 30.8300]   # Aksu ovası, kent merkezinin doğusu
 
 [antalya.model]
 sera = true                  # OSM sera binalarının %73'ü WorldCover'da "yapılaşmış alan" (docs/15)
+
+[balikesir]
+ad = "Balıkesir"
+osm = "Balıkesir, Türkiye"
+bolge = "Marmara"
+crs = "EPSG:5253"
+ornek = [39.6200, 27.9000]   # Balıkesir ovası, kent merkezinin güneyi
