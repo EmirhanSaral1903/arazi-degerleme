@@ -71,3 +71,27 @@ osm = "Balıkesir, Türkiye"
 bolge = "Marmara"
 crs = "EPSG:5253"
 ornek = [39.6200, 27.9000]   # Balıkesir ovası, kent merkezinin güneyi
+
+# --- Türkiye dışı -------------------------------------------------------------------------
+# ulke  : "Türkiye" dışındaysa crs WGS84/UTM (arazi.iller.utm_dilimi), bolge serbest
+# osm   : birden fazla ad verilirse çalışma alanı hepsinin birleşimi
+# model.fay = false        : faya uzaklık kriteri yok (çevrede diri fay yoksa)
+# model.kiyi_tampon (m)    : kıyı kısıtının genişliği (varsayılan 50: Türkiye Kıyı Kanunu)
+# model.kiyi_kurali        : raporda kıyı kısıtının adı
+# model.kiyi_su = true     : kıyı tamponu yalnız denize değil bütün su yüzeylerine (WorldCover su) ölçülür
+# model.orman_kisiti=false : ağaç örtüsü kısıt değil, yalnızca düşük arazi puanı (orman özel mülk, banliyö ağaç altında)
+
+[williamsburg]
+ad = "Williamsburg"
+osm = ["Williamsburg, Virginia, USA", "James City County, Virginia, USA", "York County, Virginia, USA"]
+bolge = "Virginia"
+ulke = "ABD"
+crs = "EPSG:32618"           # WGS84 / UTM 18K
+ornek = [37.2707, -76.7075]  # Colonial Williamsburg
+
+[williamsburg.model]
+fay = false
+orman_kisiti = false         # WorldCover ağaç altındaki banliyöleri orman sayıyor; kısıtla alanın %87'si kapanıyordu
+kiyi_tampon = 30             # Chesapeake Bay Preservation Act: kıyı ve gelgit sulak alanlarında 100 ft tampon
+kiyi_kurali = "kıyı tamponu (Chesapeake Bay koruma kuralı, 30 m)"
+kiyi_su = true               # OSM kıyı çizgisi James ve York nehirlerine girmiyor; kural gelgitli nehir kıyılarını da kapsıyor

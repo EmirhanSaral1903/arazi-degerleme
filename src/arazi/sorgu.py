@@ -29,6 +29,7 @@ ARAZI_ADLARI = {10: "orman", 20: "çalılık", 30: "çayır/mera", 40: "tarım a
                 60: "çıplak arazi", 80: "su yüzeyi", 90: "sulak alan",
                 41: "ağaç tarımı (fındık, çay)", 42: "örtü altı tarım (sera)"}
 KISIT_ADLARI = {1: "su yüzeyi", 2: "korunan alan (tabiat parkı vb.)", 3: "kıyı şeridi (Kıyı Kanunu, 50 m)"}
+# İlin kendi kıyı kuralı varsa (iller.toml: kiyi_kurali) 3'ün adı o olur. Sorgu ile bağlı, bkz. _senaryo_degerlendir
 HEYELAN_ADLARI = {1: "çok düşük", 2: "düşük", 3: "orta", 4: "yüksek", 5: "çok yüksek"}   # NASA LHASA
 YONLER = ["kuzey", "kuzeydoğu", "doğu", "güneydoğu", "güney", "güneybatı", "batı", "kuzeybatı"]
 
@@ -123,10 +124,12 @@ def ham_aciklama(kriter_ad: str, L: dict) -> str:
     }[kriter_ad]
 
 
-def _kisit_nedeni(senaryo: Senaryo, L: dict) -> str | None:
+def _kisit_nedeni(senaryo: Senaryo, L: dict, kiyi: str | None = None) -> str | None:
     if not bool(np.all(senaryo.kisit(L))):
         return None
     kisit, arazi = int(L["kisit"][0]), int(L["arazi"][0]) if not np.isnan(L["arazi"][0]) else 0
+    if kisit == 3 and kiyi:
+        return kiyi
     if kisit in KISIT_ADLARI:
         return KISIT_ADLARI[kisit]
     if senaryo.egim_siniri is not None and float(np.nanmean(L["egim"])) > senaryo.egim_siniri:
@@ -176,7 +179,8 @@ class Sonuc:
         return il_bilgisi(self.il).ad
 
 
-def _senaryo_degerlendir(senaryo: Senaryo, L: dict, alan: bool, agirliklar: dict | None = None) -> SenaryoSonucu:
+def _senaryo_degerlendir(senaryo: Senaryo, L: dict, alan: bool, agirliklar: dict | None = None,
+                         kiyi: str | None = None) -> SenaryoSonucu:
     agirliklar = agirliklar or senaryo.agirliklar
     gecerli = ~np.isnan(L["egim"])
     kisitli = senaryo.kisit(L) & gecerli
@@ -203,7 +207,7 @@ def _senaryo_degerlendir(senaryo: Senaryo, L: dict, alan: bool, agirliklar: dict
         neden = f"alanın %{oran * 100:.0f}'i kısıtlı" if oran > 0 else None
         return SenaryoSonucu(senaryo.ad, senaryo.baslik, puan, sinif_adi(puan, oran > 0.5), neden, kriterler, dagilim)
 
-    neden = _kisit_nedeni(senaryo, L)
+    neden = _kisit_nedeni(senaryo, L, kiyi)
     puan = float(u[0])
     return SenaryoSonucu(senaryo.ad, senaryo.baslik, puan, sinif_adi(puan, neden is not None), neden, kriterler)
 
@@ -246,6 +250,10 @@ def kararlilik(s: SenaryoSonucu, n: int = 500) -> Kararlilik | None:
 # --------------------------------------------------------------------------------------
 # Genel arayüz
 # --------------------------------------------------------------------------------------
+def _kiyi(il: str) -> str | None:
+    return il_bilgisi(il).model.get("kiyi_kurali")
+
+
 class KapsamDisi(ValueError):
     """Sorgulanan yer ilin kara alanının dışında."""
 
@@ -259,7 +267,8 @@ def nokta_sorgula(enlem: float, boylam: float, agirliklar: dict | None = None, i
     if np.isnan(L["egim"][0]):
         raise KapsamDisi(f"({enlem:.5f}, {boylam:.5f}) {il_bilgisi(il).ad} kara alanının dışında.")
     return Sonuc("nokta", _ilce_bul(Point(x, y), il), None,
-                 {ad: _senaryo_degerlendir(s, L, False, agirliklar.get(ad)) for ad, s in senaryolar(il).items()}, il)
+                 {ad: _senaryo_degerlendir(s, L, False, agirliklar.get(ad), _kiyi(il)) for ad, s in senaryolar(il).items()},
+                 il)
 
 
 def alan_sorgula(geometri, crs: str = "EPSG:4326", agirliklar: dict | None = None, il: str | None = None) -> Sonuc:
@@ -277,7 +286,8 @@ def alan_sorgula(geometri, crs: str = "EPSG:4326", agirliklar: dict | None = Non
     if not np.any(~np.isnan(L["egim"])):
         raise KapsamDisi(f"Alan {il_bilgisi(il).ad} kara alanının dışında.")
     return Sonuc("alan", _ilce_bul(geometri, il), geometri.area,
-                 {ad: _senaryo_degerlendir(s, L, True, agirliklar.get(ad)) for ad, s in senaryolar(il).items()}, il)
+                 {ad: _senaryo_degerlendir(s, L, True, agirliklar.get(ad), _kiyi(il)) for ad, s in senaryolar(il).items()},
+                 il)
 
 
 def rapor(sonuc: Sonuc) -> str:

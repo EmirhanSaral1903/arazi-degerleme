@@ -163,8 +163,9 @@ def konut(L, profil, il):
         **ozet(model, hedef),
         "auc_dogal": auc(dogal, hedef),
         # Model faya yakın yeri cezalandırıyor. Gerçekte yapılaşma nerede oldu?
-        "fay_5km": {"alan_payi": float((L["fay"][gecerli] < 5000).mean()),
-                    "hedef_payi": float((L["fay"][gecerli][hedef] < 5000).mean())},
+        **({"fay_5km": {"alan_payi": float((L["fay"][gecerli] < 5000).mean()),
+                        "hedef_payi": float((L["fay"][gecerli][hedef] < 5000).mean())}}
+           if any(k.ad == "fay" for k in s.kriterler) else {}),
         "kriter_auc": kriter_auclari(s, L, gecerli, hedef, haric=("arazi",)),
         "ogrenme": ogrenme(s, L, gecerli, hedef),
     }

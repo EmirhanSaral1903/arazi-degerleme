@@ -22,9 +22,10 @@ TM_DILIMLERI = {27: "EPSG:5253", 30: "EPSG:5254", 33: "EPSG:5255", 36: "EPSG:525
 class Il:
     kod: str      # dosya ve klasör adı (küçük harf, ASCII): "kocaeli"
     ad: str       # "Kocaeli"
-    osm: str      # "Kocaeli, Türkiye"
+    osm: str | tuple[str, ...]   # "Kocaeli, Türkiye". Birden fazlaysa çalışma alanı hepsinin birleşimi
     bolge: str    # "Marmara"
     crs: str      # "EPSG:5254"
+    ulke: str = "Türkiye"
     ornek: tuple[float, float] | None = None   # arayüzdeki koordinat formunun ilk değeri (enlem, boylam)
     model: dict = field(default_factory=dict, compare=False)   # ile özgü model ayarları ([<il>.model], bkz. iller.toml)
 
@@ -32,8 +33,13 @@ class Il:
 @cache
 def iller() -> dict[str, Il]:
     tablo = tomllib.loads(ILLER_DOSYASI.read_text(encoding="utf-8"))
-    return {kod: Il(kod=kod, **(alanlar | {"ornek": tuple(alanlar["ornek"])} if "ornek" in alanlar else alanlar))
-            for kod, alanlar in tablo.items()}
+    def duzenle(alanlar):
+        alanlar = dict(alanlar)
+        for anahtar in ("ornek", "osm"):
+            if isinstance(alanlar.get(anahtar), list):
+                alanlar[anahtar] = tuple(alanlar[anahtar])
+        return alanlar
+    return {kod: Il(kod=kod, **duzenle(alanlar)) for kod, alanlar in tablo.items()}
 
 
 def il_bilgisi(kod: str) -> Il:
@@ -41,6 +47,16 @@ def il_bilgisi(kod: str) -> Il:
         return iller()[kod]
     except KeyError:
         raise KeyError(f"'{kod}' iller.toml'da tanımlı değil. Tanımlı iller: {', '.join(iller())}") from None
+
+
+def utm_dilimi(boylam: float, enlem: float) -> str:
+    """WGS84 / UTM dilimi (6°): Türkiye dışındaki çalışma alanları için. Ör. Williamsburg (−76,7°, 37,3°) → 32618."""
+    dilim = int((boylam + 180) // 6) + 1
+    return f"EPSG:{(32600 if enlem >= 0 else 32700) + dilim}"
+
+
+def onerilen_crs(boylam: float, enlem: float, ulke: str = "Türkiye") -> str:
+    return tm_dilimi(boylam) if ulke == "Türkiye" else utm_dilimi(boylam, enlem)
 
 
 def tm_dilimi(boylam: float) -> str:

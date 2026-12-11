@@ -154,12 +154,16 @@ VARSAYILAN_ESIKLER = {
 }
 
 
-def senaryolari_kur(esikler: dict | None = None, heyelan: bool = False, egim_siniri: dict | None = None) -> dict:
+def senaryolari_kur(esikler: dict | None = None, heyelan: bool = False, egim_siniri: dict | None = None,
+                    fay: bool = True, orman_kisiti: bool = True) -> dict:
     """Üç senaryoyu verilen eşiklerle kurar ve AHP ağırlıklarını hesaplar.
 
     esikler: VARSAYILAN_ESIKLER'in üzerine yazılacak değerler. heyelan: konutta heyelan kriteri açılsın mı.
     egim_siniri: {senaryo: %}: bundan dik yer kısıtlı. WLC telafi edicidir: Eğim kriteri sıfır olsa da diğer
     kriterler puanı yukarı çekebilir. Mutlak sınır bunu önler.
+    fay: False ise faya uzaklık kriteri hiçbir senaryoda yok (çevrede diri fay olmayan yerler, ör. Virginia).
+    orman_kisiti: False ise ağaç örtüsü kısıt değil, yalnızca düşük arazi puanı. Türkiye'de ormanlar devletin ve
+    Orman Kanunu yapılaşmayı yasaklıyor. ABD'de ormanların çoğu özel arazi, banliyöler ağaç altında.
     """
     e = VARSAYILAN_ESIKLER | {k: tuple(v) for k, v in (esikler or {}).items()}
     bilinmeyen = set(e) - set(VARSAYILAN_ESIKLER)
@@ -224,10 +228,17 @@ def senaryolari_kur(esikler: dict | None = None, heyelan: bool = False, egim_sin
             kisit=lambda L: (L["kisit"] > 0) | np.isin(L["arazi"], [10, 50]),  # + orman, yapı
         ),
     }
+    if not fay:
+        for sen in senaryolar.values():
+            sen.kriterler = [k for k in sen.kriterler if k.ad != "fay"]
     for ad, sinir in (egim_siniri or {}).items():
         sen = senaryolar[ad]
         sen.egim_siniri = float(sinir)
         sen.kisit = lambda L, k=sen.kisit, t=float(sinir): k(L) | (L["egim"] > t)
+    if not orman_kisiti:
+        senaryolar["konut"].kisit = lambda L: L["kisit"] > 0
+        for ad in ("tarim", "ges"):
+            senaryolar[ad].kisit = lambda L: (L["kisit"] > 0) | (L["arazi"] == 50)   # yalnızca mevcut yapı
     for sen in senaryolar.values():
         agirliklari_hesapla(sen)
     return senaryolar
@@ -283,9 +294,11 @@ SENARYOLAR = senaryolari_kur()
 def senaryolar(il: str | None = None) -> dict:
     """İlin senaryoları: iller.toml'da [<il>.model] eşik ya da ek kriter tanımlıyorsa onlarla, yoksa SENARYOLAR."""
     m = _model(il)
-    if not (m.get("esikler") or m.get("heyelan") or m.get("egim_siniri")):
+    if not (m.get("esikler") or m.get("heyelan") or m.get("egim_siniri") or m.get("fay") is False
+            or m.get("orman_kisiti") is False):
         return SENARYOLAR
-    return senaryolari_kur(m.get("esikler"), heyelan=bool(m.get("heyelan")), egim_siniri=m.get("egim_siniri"))
+    return senaryolari_kur(m.get("esikler"), heyelan=bool(m.get("heyelan")), egim_siniri=m.get("egim_siniri"),
+                           fay=m.get("fay", True), orman_kisiti=m.get("orman_kisiti", True))
 
 
 def esik_farklari(il: str | None = None) -> dict:

@@ -251,7 +251,8 @@ def veri_agirligini_kullan(senaryo: str):
 st.sidebar.title("🗺️ Arazi Uygunluk")
 _iller = mevcut_iller()
 IL = st.sidebar.selectbox("İl", _iller, key="il", on_change=il_degisti,
-                          format_func=lambda k: f"{il_bilgisi(k).ad} ({il_bilgisi(k).bolge})",
+                          format_func=lambda k: f"{il_bilgisi(k).ad} ({il_bilgisi(k).bolge}"
+                                                f"{'' if il_bilgisi(k).ulke == 'Türkiye' else ', ' + il_bilgisi(k).ulke})",
                           help="Model her ilde aynı kriterler ve uzman ağırlıklarıyla başlar. Bazı illerde coğrafyaya "
                                "göre ayarlar var (ör. Karadeniz'de eğim eşikleri, fındık bahçeleri, heyelan).")
 IL_BILGI = il_bilgisi(IL)
@@ -267,6 +268,12 @@ if IL_BILGI.model.get("agac_tarimi_en_yuksek"):
                     "(fındık, çay) sayılır")
 for _s, _t in IL_BILGI.model.get("egim_siniri", {}).items():
     _ayarlar.append(f"{senaryolar(IL)[_s].baslik}: eğimi %{_t} üstündeki yer kısıtlı")
+if IL_BILGI.model.get("orman_kisiti") is False:
+    _ayarlar.append("Ağaç örtüsü kısıt değil: orman özel mülk, banliyöler ağaç altında (Türkiye'de Orman Kanunu)")
+if IL_BILGI.model.get("fay") is False:
+    _ayarlar.append("Faya uzaklık kriteri yok: çevrede diri fay yok")
+if IL_BILGI.model.get("kiyi_kurali"):
+    _ayarlar.append(f"Kıyı kısıtı: {IL_BILGI.model['kiyi_kurali']}")
 if IL_BILGI.model.get("sera"):
     _ayarlar.append("Seralar (OSM) yapı değil, örtü altı tarım sayılır. Uydu verisi onları yapılaşmış alan sanıyor")
 if IL_BILGI.model.get("heyelan"):
@@ -783,7 +790,7 @@ def uzman_mi_veri_mi(ad: str, r: dict):
                     f"verdiği kriterler: {' ve '.join(onemli).lower()}. Yol, hastane ve okul/market OSM'nin bugünkü hali; "
                     "hizmetler yapılaşmanın *ardından* gelmiş olabilir. Yani veri ağırlıkları kısmen sonucu nedeni gibi "
                     "okuyabilir."]
-        if o["agirlik_veri"]["fay"] < 0.05:
+        if "fay" in o["agirlik_veri"] and o["agirlik_veri"]["fay"] < 0.05:
             satirlar.append(
                 f"- **Fay:** Veri fayı **görmezden geliyor**: uzman %{o['agirlik_uzman']['fay'] * 100:.0f}, veri "
                 f"%{_virgul(o['agirlik_veri']['fay'] * 100, 1)} (tek başına AUC {_virgul(r['kriter_auc']['fay'])}, "
@@ -857,7 +864,8 @@ def dogrulama_sekmesi():
               help=f"Modelin en yüksek puan verdiği %20'lik alan, {r['hedef_adi']} piksellerinin yüzde kaçını içeriyor?")
 
     if ad == "konut":
-        sn, f = r["siniflar"], r["fay_5km"]
+        sn, f = r["siniflar"], r.get("fay_5km")
+        fay_auc = r["kriter_auc"].get("fay")
         st.markdown(
             f"- 2000–2020'de yapılaşan **{_binlik(r['n_hedef'] * 900 / 1e4)} ha** arazide modelin *uygun* veya "
             f"*çok uygun* dediği yerlerin payı **{_yuzde(sn[3]['hedef_payi'] + sn[4]['hedef_payi'])}**. Bu iki sınıf "
@@ -867,15 +875,16 @@ def dogrulama_sekmesi():
                f"yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, ama yeni yapılaşmanın "
                f"**{_yuzde(f['hedef_payi'])}** kadarı orada. Model *olması gerekeni* söylüyor (fay hattından uzak dur). "
                f"{IL_BILGI.ad} ise fay hattının hemen yanında büyümüş. Bu modelin hatası değil, modelin gösterdiği bir "
-               "risk.\n" if r["kriter_auc"]["fay"] < 0.45 else
+               "risk.\n" if fay_auc is not None and fay_auc < 0.45 else
                f"- **Faya uzaklık yapılaşmayı ayırt etmiyor** (tek başına AUC {_virgul(r['kriter_auc']['fay'])}, yazı "
                f"tura). Faya 5 km'den yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, yeni yapılaşmanın "
                f"{_yuzde(f['hedef_payi'])} kadarı: Yapılaşma fay hattına ne yığılmış ne de ondan kaçınmış. Model ise "
-               "faydan uzak durmayı söylüyor.\n" if r["kriter_auc"]["fay"] < 0.55 else
+               "faydan uzak durmayı söylüyor.\n" if fay_auc is not None and fay_auc < 0.55 else
                f"- Faya uzaklık doğru yönde çalışıyor (tek başına AUC {_virgul(r['kriter_auc']['fay'])}): Faya 5 km'den "
                f"yakın bant boş arazinin {_yuzde(f['alan_payi'])} kadarı, yeni yapılaşmanın {_yuzde(f['hedef_payi'])} "
-               "kadarı.\n")
-            + f"- Sadece doğal kriterlerle (eğim, fay, taşkın) AUC **{_virgul(r['auc_dogal'])}**. Yol, okul, market gibi "
+               "kadarı.\n" if fay_auc is not None else
+               "- Bu çalışma alanında fay kriteri yok (çevrede diri fay yok).\n")
+            + f"- Sadece doğal kriterlerle ({'eğim, fay, taşkın' if fay_auc is not None else 'eğim, taşkın'}) AUC **{_virgul(r['auc_dogal'])}**. Yol, okul, market gibi "
             "kriterler OSM'nin bugünkü halinden; bir kısmı yapılaşmadan *sonra* gelmiş olabilir. Bu yüzden toplam AUC "
             "biraz iyimser.")
     st.caption(f"**Hedef:** {r['hedef_tanimi']} ({_binlik(r['n_hedef'])} piksel) · **Karşıt:** {r['karsit_tanimi']} "

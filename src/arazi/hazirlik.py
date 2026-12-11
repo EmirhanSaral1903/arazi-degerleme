@@ -29,7 +29,7 @@ from rasterio.windows import Window, from_bounds
 from scipy import ndimage
 
 from arazi.config import CRS_GEO, ORTAK_DIR, ROOT, ham_dizini, islenmis_dizini, metrik_crs
-from arazi.iller import il_bilgisi, tm_dilimi
+from arazi.iller import il_bilgisi, onerilen_crs
 from arazi.raster import kaydet, oku
 
 PIKSEL = 30                       # m
@@ -86,12 +86,16 @@ def sinir(il: str):
     from arazi.osm import kara_alani
     ox = _osm()
     bilgi = il_bilgisi(il)
-    sinir_gdf = ox.geocode_to_gdf(bilgi.osm)[["display_name", "geometry"]]
+    adlar = [bilgi.osm] if isinstance(bilgi.osm, str) else list(bilgi.osm)
+    parcalar = ox.geocode_to_gdf(adlar)[["display_name", "geometry"]]   # birden fazlaysa (ör. Historic Triangle) birleşim
+    sinir_gdf = gpd.GeoDataFrame({"display_name": [" + ".join(parcalar["display_name"])]},
+                                 geometry=[parcalar.union_all()], crs=CRS_GEO)
     kara = gpd.GeoDataFrame({"ad": [f"{bilgi.ad} (kara)"]}, geometry=[kara_alani(sinir_gdf.geometry.iloc[0])],
                             crs=CRS_GEO)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")              # coğrafi CRS'te ağırlık merkezi uyarısı: dilim seçimi için yeterli
-        oneri = tm_dilimi(kara.union_all().centroid.x)
+        orta = kara.union_all().centroid
+        oneri = onerilen_crs(orta.x, orta.y, bilgi.ulke)
     if oneri != bilgi.crs:
         print(f"  ⚠ {il}: iller.toml'da {bilgi.crs} var, ilin ortası {oneri} dilimine daha yakın")
     dosya = _sinir_dosyasi(il)
@@ -118,7 +122,10 @@ def vektor(il: str):
     ham = indir({"boundary": "administrative", "admin_level": "6"})
     ilceler = ham[(ham["admin_level"] == "6") & (ham["boundary"] == "administrative")
                   & ham.geom_type.isin(["Polygon", "MultiPolygon"])]
-    ilceler = ilceler[ilceler.representative_point().within(kara_geom)]   # komşu illerin ilçelerini at
+    # Komşu illerin ilçelerini at. Temsil noktası karada değilse alanın en az %30'u kara olsun yeter: York County
+    # (Williamsburg) yarı yarıya su, temsil noktası nehre düşüyordu
+    icinde = ilceler.representative_point().within(kara_geom)
+    ilceler = ilceler[icinde | (ilceler.intersection(kara_geom).area > 0.3 * ilceler.area)]
     ilceler = ilceler[["name", "geometry"]].rename(columns={"name": "ilce"}).reset_index(drop=True)
     ilceler["alan_km2"] = ilceler.area / 1e6
 
@@ -290,9 +297,9 @@ def mesafe(il: str):
 # 5. Arazi örtüsü, risk ve kısıtlar (notebook 04)
 # --------------------------------------------------------------------------------------
 def wc_paftalari(kutu) -> list[str]:
-    """WorldCover 3°×3°'lik paftaları: adı sol alt köşe, ör. N39E027."""
+    """WorldCover 3°×3°'lik paftaları: adı sol alt köşe, ör. N39E027, Batı Yarıküre'de N36W078."""
     w, s, e, n = kutu
-    return [f"N{enlem:02d}E{boylam:03d}"
+    return [f"{'N' if enlem >= 0 else 'S'}{abs(enlem):02d}{'E' if boylam >= 0 else 'W'}{abs(boylam):03d}"
             for enlem in range(math.floor(s / 3) * 3, math.ceil(n / 3) * 3, 3)
             for boylam in range(math.floor(w / 3) * 3, math.ceil(e / 3) * 3, 3)]
 
@@ -318,6 +325,8 @@ def faylar(kutu, crs) -> gpd.GeoDataFrame:
         dosya.parent.mkdir(parents=True, exist_ok=True)
         dosya.write_bytes(requests.get(FAY_URL, timeout=120).content)
     f = gpd.read_file(dosya, bbox=tuple(np.asarray(kutu) + np.array([-0.5, -0.5, 0.5, 0.5]))).to_crs(crs)
+    if f.empty:                                  # çevrede diri fay yok (ör. ABD doğu kıyısı)
+        return gpd.GeoDataFrame(columns=["slip_type", "kayma_mm_yil", "geometry"], geometry="geometry", crs=crs)
     f["kayma_mm_yil"] = pd.to_numeric(f["net_slip_rate"].str.strip("()").str.split(",").str[0], errors="coerce")
     return f
 
@@ -422,6 +431,8 @@ def risk(il: str):
     deniz = (deniz == 1) & ~kara
     if il_sinir.union_all().difference(kara_gdf.union_all()).area < 1e6:   # denize kıyısı yok
         deniz[:] = False
+    if model.get("kiyi_su"):   # kıyı kuralı nehir ve göl kıyısını da kapsıyor (ör. Chesapeake): bütün su yüzeyleri
+        deniz |= np.isin(arazi, [80])
     mesafe_kiyi = (ndimage.distance_transform_edt(~deniz, sampling=tr.a).astype("float32") if deniz.any()
                    else np.full(z.shape, UZAK, dtype="float32"))
     mesafe_kiyi[~kara] = np.nan
@@ -438,7 +449,7 @@ def risk(il: str):
                            dtype="uint8") == 1) if len(korunan) else np.zeros(z.shape, bool)
 
     kisit = np.zeros(z.shape, dtype="uint8")
-    kisit[(mesafe_kiyi <= 50) & kara] = 3
+    kisit[(mesafe_kiyi <= model.get("kiyi_tampon", 50)) & kara] = 3   # Türkiye: Kıyı Kanunu 50 m
     kisit[korunan_r & kara] = 2
     kisit[np.isin(arazi, [80, 90])] = 1   # en son yazılan baskın gelir
 

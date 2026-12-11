@@ -8,7 +8,7 @@ from shapely.geometry import LineString
 
 from arazi.config import web_dizini
 from arazi.hazirlik import UZAK, _mesafe, wc_paftalari
-from arazi.iller import il_bilgisi, iller, tm_dilimi
+from arazi.iller import il_bilgisi, iller, tm_dilimi, utm_dilimi
 from arazi.mcda import SENARYOLAR, katman_yolu, katmanlar, senaryolar, senaryolari_kur, veri_agirliklari
 
 
@@ -23,8 +23,11 @@ def test_tm_dilimi():
 def test_iller_toml_tutarli():
     for kod, il in iller().items():
         assert kod == il.kod and kod.isascii() and kod.islower()
-        assert il.crs in {f"EPSG:{k}" for k in range(5253, 5259)}
-        assert il.bolge in {"Marmara", "Ege", "Akdeniz", "İç Anadolu", "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu"}
+        if il.ulke == "Türkiye":
+            assert il.crs in {f"EPSG:{k}" for k in range(5253, 5259)}
+            assert il.bolge in {"Marmara", "Ege", "Akdeniz", "İç Anadolu", "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu"}
+        else:
+            assert il.crs.startswith(("EPSG:326", "EPSG:327"))   # WGS84 / UTM
     with pytest.raises(KeyError, match="tanımlı değil"):
         il_bilgisi("atlantis")
 
@@ -206,3 +209,33 @@ def test_balikesir_dogrulama():
     assert set(r) == {"konut", "tarim", "ges"} and r["konut"]["auc"] > 0.8
     assert r["konut"]["kriter_auc"]["fay"] < 0.45               # Kocaeli ve İzmir gibi: yapılaşma faya yakın ovalarda
     assert r["konut"]["fay_5km"]["hedef_payi"] > r["konut"]["fay_5km"]["alan_payi"]
+
+
+# --- Williamsburg (Historic Triangle, ABD) -----------------------------------------------
+def test_turkiye_disi_yardimcilar():
+    assert utm_dilimi(-76.7, 37.3) == "EPSG:32618"             # Virginia → UTM 18K
+    assert utm_dilimi(29.9, 40.8) == "EPSG:32635" and utm_dilimi(-70.0, -33.0) == "EPSG:32719"
+    assert wc_paftalari((-77.0, 37.1, -76.4, 37.4)) == ["N36W078"]   # Batı Yarıküre pafta adı
+
+
+def test_williamsburg_model_ve_referans_noktalar():
+    from arazi.sorgu import nokta_sorgula
+    b = il_bilgisi("williamsburg")
+    assert b.ulke == "ABD" and b.crs == "EPSG:32618" and len(b.osm) == 3   # üç yönetim biriminin birleşimi
+    s = senaryolar("williamsburg")
+    assert all("fay" not in {k.ad for k in sen.kriterler} for sen in s.values())    # çevrede diri fay yok
+    assert "fay" not in veri_agirliklari("williamsburg")["konut"]
+    # Ağaç altındaki banliyö: Türkiye'de orman kısıtına girerdi, burada değil
+    yeni = nokta_sorgula(37.2690, -76.7560, il="williamsburg")
+    assert yeni.ilce == "James City County" and yeni.senaryolar["konut"].puan == pytest.approx(85, abs=1)
+    assert SENARYOLAR["konut"].kisit({"kisit": np.array([0]), "arazi": np.array([10])})[0]
+    assert not s["konut"].kisit({"kisit": np.array([0]), "arazi": np.array([10])})[0]
+    jamestown = nokta_sorgula(37.2100, -76.7780, il="williamsburg")
+    assert jamestown.senaryolar["konut"].kisit_nedeni.startswith("korunan alan")   # Colonial National Historical Park
+
+
+def test_williamsburg_dogrulama():
+    r = json.loads((web_dizini("williamsburg") / "katmanlar" / "dogrulama.json").read_text(encoding="utf-8"))
+    assert set(r) == {"konut", "tarim", "ges"} and "fay_5km" not in r["konut"]
+    assert 0.65 < r["konut"]["auc"] < 0.8                     # altı Türk ilinden düşük
+    assert r["tarim"]["auc"] < 0.5                              # ters: tarla kırsalda, çayır (çim) banliyöde
