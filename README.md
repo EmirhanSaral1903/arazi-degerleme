@@ -17,7 +17,7 @@ Ege, Akdeniz, Anadolu). Aşama 18'de ilk kez Türkiye dışında bir alan eklend
 | Trabzon | Karadeniz | 0,96 | Medyan eğim %47, fındık uydu verisinde "orman". İle özgü ayarlar: eğim eşikleri, ağaç tarımı, heyelan. [docs/12](docs/12_trabzon.md), [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
-| Williamsburg | Virginia, ABD | 0,71 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Düz alanda model ayırt edemiyor. [docs/18](docs/18_williamsburg.md) |
+| Williamsburg | Virginia, ABD | 0,83 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Taşkın kriteri FEMA taşkın haritasından (AUC 0,71 → 0,83). [docs/18](docs/18_williamsburg.md), [docs/19](docs/19_fema.md) |
 | Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 
 **🌐 Canlı uygulama: [arazi-degerleme.streamlit.app](https://arazi-degerleme.streamlit.app/)** · Haritaya tıkla ya da parsel çiz, uygunluk raporunu gör.
@@ -59,6 +59,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 16 | Seralar | Gönüllü veriyle (OSM) uydu sınıflandırmasını düzeltme, tahmini ölçerek sınama | ✅ |
 | 17 | Balıkesir | Üçüncü Marmara ili (TM27), altı ilde fay kriterinin karşılaştırması | ✅ |
 | 18 | Williamsburg (ABD) | Türkiye dışında ilk alan: UTM, Batı Yarıküre, birden fazla sınır, ülkeye özgü yasal kısıtlar | ✅ |
+| 19 | FEMA taşkın haritası | Yanlış ölçünün (HAND) yerine resmi taşkın bölgeleri, ülkeye özgü veri kaynağı | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -459,7 +460,7 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-94 test. Kapsadıkları:
+95 test. Kapsadıkları:
 
 - üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
 - referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
@@ -567,23 +568,23 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Eğim | Trabzon'da konut %10–40 (Marmara %5–25), tarım %15–50 (%8–25). Yapılaşmış alanın eğim dağılımından | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
-| Williamsburg | Virginia, ABD | 0,71 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Düz alanda model ayırt edemiyor. [docs/18](docs/18_williamsburg.md) |
+| Williamsburg | Virginia, ABD | 0,83 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Taşkın kriteri FEMA taşkın haritasından (AUC 0,71 → 0,83). [docs/18](docs/18_williamsburg.md), [docs/19](docs/19_fema.md) |
 | Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 | Ağaç tarımı | 800 m altındaki ağaç örtüsü fındık/çay sayılıyor (kod 41, ilin %34'ü). Tarımda kısıtlı alan %73 → %39 | `src/arazi/hazirlik.py` |
 | Eğim sınırı | Konutta %60'tan dik yer kısıtlı (yapıların %99'u %58'den düz). WLC telafi edici: dik yamaç diğer kriterlerle orta puan alıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
-| Williamsburg | Virginia, ABD | 0,71 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Düz alanda model ayırt edemiyor. [docs/18](docs/18_williamsburg.md) |
+| Williamsburg | Virginia, ABD | 0,83 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Taşkın kriteri FEMA taşkın haritasından (AUC 0,71 → 0,83). [docs/18](docs/18_williamsburg.md), [docs/19](docs/19_fema.md) |
 | Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 | Heyelan | NASA LHASA (1 km) konutta önem 7 ile. Düz yerde etkisiz: 1 km'lik hücre yamacı düz kıyıya taşıyordu | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
-| Williamsburg | Virginia, ABD | 0,71 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Düz alanda model ayırt edemiyor. [docs/18](docs/18_williamsburg.md) |
+| Williamsburg | Virginia, ABD | 0,83 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Taşkın kriteri FEMA taşkın haritasından (AUC 0,71 → 0,83). [docs/18](docs/18_williamsburg.md), [docs/19](docs/19_fema.md) |
 | Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 | Doğrulama | Tarım AUC 0,92 → 0,55: Hedefte artık fındık var, model onu çayırdan ayıramıyor (daha dürüst sonuç) | [docs/13](docs/13_karadeniz_ayarlari.md) |
 | İzmir | Ege | 0,82 | En büyük il (11.969 km²). Yapılaşma graben ovalarında, faya yakın (fay AUC 0,40). İlk gerçek GES sınaması: 0,63, zayıf. [docs/14](docs/14_izmir.md) |
 | Antalya | Akdeniz | 0,94 | En büyük il (20.514 km²). Fay ilk kez doğru yönde (0,59). Seralar uydu verisinde "yapı" görünüyordu, OSM'yle düzeltildi. [docs/15](docs/15_antalya.md), [docs/16](docs/16_sera.md) |
-| Williamsburg | Virginia, ABD | 0,71 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Düz alanda model ayırt edemiyor. [docs/18](docs/18_williamsburg.md) |
+| Williamsburg | Virginia, ABD | 0,83 | Türkiye dışında ilk alan (Historic Triangle). Diri fay yok, orman kısıtı kapalı (ormanlar özel mülk), Chesapeake 30 m kıyı tamponu. Taşkın kriteri FEMA taşkın haritasından (AUC 0,71 → 0,83). [docs/18](docs/18_williamsburg.md), [docs/19](docs/19_fema.md) |
 | Balıkesir | Marmara | 0,84 | İki denize kıyı, tarım arazisi en yüksek (%20). Fay ters (0,39): il ve ilçe merkezleri faya 2–3 km. [docs/17](docs/17_balikesir.md) |
 | Testler | 2 yeni test (toplam 80) | `tests/test_iller.py` |
 
@@ -635,6 +636,15 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 | Yasal kısıtlar | Fay kriteri yok. Orman kısıtı kapalı (Türkiye'de Orman Kanunu, ABD'de orman özel mülk: konutta kısıtlı alan %87 → %30). Kıyı tamponu 30 m, nehirler dahil | [docs/18](docs/18_williamsburg.md) |
 | Doğrulama | Konut 0,71 (en düşük: alanın %79'u düz, model ayırt edemiyor), tarım 0,44 (ters: "çayır" burada banliyö çimi), taşkın kriteri yanlış ölçü | [docs/18](docs/18_williamsburg.md) |
 | Testler | 3 yeni test (toplam 94) | `tests/test_iller.py` |
+
+## Aşama 19'da neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| Veri | FEMA taşkın bölgeleri (100 yıllık, kıyı dalga, 500 yıllık), Esri'nin barındırdığı kopyadan, önbellekli | `src/arazi/hazirlik.py` |
+| Kriter | `model.taskin = "fema"`: taşkın kriteri HAND yerine FEMA bölgesini puanlar (dışında 1, 500 yıllık 0,5, 100 yıllık ve VE 0) | `src/arazi/mcda.py`, `iller.toml` |
+| Doğrulama | Konut 0,71 → 0,83, taşkın kriteri 0,37 → 0,54, öğrenilen taşkın ağırlığı %0 → %12, GES 0,56 → 0,63. Colonial Williamsburg 77 → 96 | [docs/19](docs/19_fema.md) |
+| Testler | 1 yeni test (toplam 95) | `tests/test_iller.py` |
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 

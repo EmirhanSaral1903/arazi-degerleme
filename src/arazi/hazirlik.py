@@ -44,6 +44,10 @@ UZAK = 100_000.0                  # m: hiç hedef yoksa (ör. denize kıyısı o
 WC_URL = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{}_Map.tif"
 FAY_URL = ("https://raw.githubusercontent.com/GEMScienceTools/gem-global-active-faults/"
            "master/geojson/gem_active_faults_harmonized.geojson")
+# FEMA Ulusal Taşkın Tehlike Katmanı (NFHL). FEMA'nın kendi sunucuları (hazards.fema.gov) ABD dışından gelen
+# bağlantıları kesiyor. Esri'nin barındırdığı kopya (USA Flood Hazard Areas, yıllık güncel) erişilebilir
+FEMA_URL = ("https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/"
+            "USA_Flood_Hazard_Reduced_Set_gdb/FeatureServer/0/query")
 LHASA_URL = "https://gpm.nasa.gov/sites/default/files/downloads/global-landslide-susceptibility-map-2-27-23.tif"
 ADIMLAR = ("sinir", "vektor", "dem", "mesafe", "risk")
 
@@ -368,6 +372,51 @@ def ortu_alti_tarim(arazi: np.ndarray, sera: gpd.GeoDataFrame, tr) -> np.ndarray
     return arazi
 
 
+def fema_bolgeleri(kara_gdf: gpd.GeoDataFrame, il: str) -> gpd.GeoDataFrame:
+    """FEMA taşkın bölgeleri (yalnızca tehlikeli olanlar: 100 ve 500 yıllık, kıyı dalga bölgesi).
+
+    Sınıf: 1 = %0,2 yıllık (500 yıllık, X gölgeli), 2 = %1 yıllık (100 yıllık: A, AE, AH, AO), 3 = VE (kıyı, dalga).
+    İndirilen poligonlar data/ortak/fema/<il>.gpkg'de saklanır (servis "emekliye ayrılıyor" olarak işaretli).
+    """
+    dosya = ORTAK_DIR / "fema" / f"{il}.gpkg"
+    if not dosya.exists():
+        w, s, e, n = kara_gdf.to_crs(CRS_GEO).total_bounds
+        parcalar, ofset = [], 0
+        while True:
+            # 500 yıllık: X bölgesi, alt türü "0.2 Percent Annual Chance ..." ya da "0.2pct ..."
+            q = {"where": "SFHA_TF = 'T' OR (FLD_ZONE = 'X' AND ZONE_SUBTY LIKE '0.2%')",
+                 "geometry": f"{w},{s},{e},{n}",
+                 "geometryType": "esriGeometryEnvelope", "inSR": 4326, "outSR": 4326,
+                 "spatialRel": "esriSpatialRelIntersects", "outFields": "FLD_ZONE,ZONE_SUBTY,SFHA_TF",
+                 "resultOffset": ofset, "resultRecordCount": 500, "f": "geojson"}
+            r = requests.get(FEMA_URL, params=q, timeout=300)
+            r.raise_for_status()
+            ozellikler = r.json().get("features", [])   # GDAL'ın GeoJSON sürücüsü ArcGIS sayfalamasını URL sanıyor
+            if not ozellikler:
+                break
+            parca = gpd.GeoDataFrame.from_features(ozellikler, crs=CRS_GEO)
+            parcalar.append(parca)
+            ofset += len(parca)
+        f = pd.concat(parcalar, ignore_index=True) if parcalar else gpd.GeoDataFrame(geometry=[], crs=CRS_GEO)
+        dosya.parent.mkdir(parents=True, exist_ok=True)
+        f.to_file(dosya, driver="GPKG")
+    f = gpd.read_file(dosya)
+    bolge = f["FLD_ZONE"].fillna("")
+    f["sinif"] = np.select([bolge.str.startswith("V"), f["SFHA_TF"] == "T"], [3, 2], default=1)
+    return f.to_crs(kara_gdf.crs)[["FLD_ZONE", "ZONE_SUBTY", "sinif", "geometry"]]
+
+
+def fema_rasteri(f: gpd.GeoDataFrame, shape, tr, kara) -> np.ndarray:
+    """Piksel başına en tehlikeli sınıf (0 = taşkın bölgesi dışında). Kara dışı 255."""
+    sonuc = np.zeros(shape, dtype="uint8")
+    for sinif in (1, 2, 3):   # tehlikelisi sonra yazılır, baskın gelir
+        geom = f.geometry[f["sinif"] == sinif]
+        if len(geom):
+            m = rasterize(((g, 1) for g in geom), out_shape=shape, transform=tr, fill=0, dtype="uint8") == 1
+            sonuc[m] = sinif
+    return np.where(kara, sonuc, 255).astype("uint8")
+
+
 def heyelan(shape, tr, crs, kara) -> np.ndarray:
     """NASA LHASA küresel heyelan duyarlılık haritası (Stanley ve Kirschbaum 2017, 2023 sürümü, ~1 km).
 
@@ -462,6 +511,14 @@ def risk(il: str):
     kaydet(hedef / "mesafe_kiyi.tif", mesafe_kiyi, tr, crs)
     if model.get("heyelan"):
         kaydet(hedef / "heyelan.tif", heyelan(z.shape, tr, crs, kara), tr, crs)
+    if model.get("taskin") == "fema":
+        fema = fema_bolgeleri(kara_gdf, il)
+        fema.to_file(v, layer="fema_taskin", driver="GPKG")
+        fr = fema_rasteri(fema, z.shape, tr, kara)
+        kaydet(hedef / "taskin_fema.tif", fr, tr, crs, nodata=255, dtype="uint8")
+        print(f"  FEMA: {len(fema):,} taşkın poligonu, kara alanının "
+              + ", ".join(f"%{np.mean(fr[kara] == s) * 100:.1f}'i {ad}" for s, ad in
+                          [(2, "100 yıllık"), (3, "kıyı dalga (VE)"), (1, "500 yıllık")]))
     fay[["slip_type", "kayma_mm_yil", "geometry"]].to_file(v, layer="faylar", driver="GPKG")
     korunan.to_file(v, layer="korunan_alanlar", driver="GPKG")
     pk = tr.a ** 2 / 1e6

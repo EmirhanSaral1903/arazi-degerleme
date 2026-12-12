@@ -104,7 +104,8 @@ Eğimin ağırlığı yüksek, ama düz arazide küçük farklar (%2'ye karşı 
 Kıyı ovası düz ve alçak: HAND (dereden yükseklik) neredeyse her yerde birkaç metre. Taşkın kriteri Colonial
 Williamsburg'dan ve Yorktown'dan 19 puan kesiyor. Gerçekte buradaki risk dere taşkını değil fırtına kabarması ve
 deniz seviyesi yükselmesi. Türkiye'de de taşkın kriteri 6 ilin 5'inde tersti. Burada daha da yanlış bir ölçü.
-**FEMA taşkın haritaları** (açık veri, 100 ve 500 yıllık taşkın bölgeleri) çok daha iyi bir kaynak: sıradaki adım.
+**FEMA taşkın haritaları** (açık veri, 100 ve 500 yıllık taşkın bölgeleri) çok daha iyi bir kaynak. Aşama 19'da
+eklendi: konut AUC'si 0,71 → 0,83 ([docs/19](19_fema.md)). Bu belgedeki sayılar FEMA öncesine ait.
 
 ### Tarım ters
 
@@ -120,8 +121,7 @@ Jamestown'ın korunan alan olması, doğrulamanın yapısı.
 
 ## Sıradaki
 
-- **FEMA taşkın haritası:** HAND yerine (ya da yanında) gerçek taşkın bölgeleri. Fırtına kabarması ve deniz seviyesi
-  yükselmesi senaryoları (NOAA).
+- ~~**FEMA taşkın haritası**~~: Aşama 19'da eklendi ([docs/19](19_fema.md)).
 - **Colonial Williamsburg tarihi bölgesi:** Korunan alan olarak elle ya da yerel imar verisinden eklenmeli.
 - **ABD arazi örtüsü:** NLCD (30 m) "gelişmiş, açık alan" ile gerçek çayırı ayırıyor. Hem tarım doğrulamasını hem
   orman/banliyö karışıklığını düzeltir.

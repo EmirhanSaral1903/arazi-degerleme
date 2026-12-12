@@ -40,6 +40,12 @@ KATMANLAR = {
 # Yalnızca bazı illerde açılan kriterlerin katmanları (iller.toml, [<il>.model])
 EK_KATMANLAR = {
     "heyelan": "heyelan.tif",              # NASA LHASA duyarlılık sınıfı 1 (çok düşük) – 5 (çok yüksek)
+    "fema": "taskin_fema.tif",             # FEMA taşkın bölgesi: 0 dışında, 1 500 yıllık, 2 100 yıllık, 3 kıyı dalga
+}
+# Ek katman ilde ne zaman açık: iller.toml [<il>.model]
+EK_KOSUL = {
+    "heyelan": lambda m: bool(m.get("heyelan")),
+    "fema": lambda m: m.get("taskin") == "fema",
 }
 
 
@@ -51,7 +57,7 @@ def _model(il: str | None) -> dict:
 
 def katmanlar(il: str | None = None) -> dict:
     """İlin modelinin kullandığı katmanlar: ortak 13 katman + ilde açılan ek kriterlerin katmanları."""
-    return KATMANLAR | {ad: EK_KATMANLAR[ad] for ad in EK_KATMANLAR if _model(il).get(ad)}
+    return KATMANLAR | {ad: EK_KATMANLAR[ad] for ad in EK_KATMANLAR if EK_KOSUL[ad](_model(il))}
 
 
 def katman_yolu(ad: str, il: str | None = None):
@@ -94,6 +100,14 @@ def heyelan_guvenligi(esik=(2, 5)):
     """NASA LHASA sınıfı (1–5) azaldıkça güvenli. Harita 1 km: Düz kıyı şeridi arkasındaki yamaçla aynı hücreye düşüp
     "çok yüksek" görünebiliyor. Düz yerde heyelan olmaz: eğim %5'in altında tam puan, %15'e kadar geçiş."""
     return lambda L: np.maximum(azalan(L["heyelan"], *esik), azalan(L["egim"], 5, 15))
+
+
+FEMA_PUANI = {0: 1.0, 1: 0.5, 2: 0.0, 3: 0.0}   # dışında, 500 yıllık, 100 yıllık, kıyı dalga (VE)
+
+
+def fema_guvenligi(L):
+    """FEMA taşkın haritasıyla taşkın güvenliği (HAND yerine, iller.toml taskin = "fema")."""
+    return sinif_puani(L["fema"], FEMA_PUANI, varsayilan=1.0)
 
 
 def hizmet_erisimi(L):
@@ -155,13 +169,14 @@ VARSAYILAN_ESIKLER = {
 
 
 def senaryolari_kur(esikler: dict | None = None, heyelan: bool = False, egim_siniri: dict | None = None,
-                    fay: bool = True, orman_kisiti: bool = True) -> dict:
+                    fay: bool = True, orman_kisiti: bool = True, taskin: str = "hand") -> dict:
     """Üç senaryoyu verilen eşiklerle kurar ve AHP ağırlıklarını hesaplar.
 
     esikler: VARSAYILAN_ESIKLER'in üzerine yazılacak değerler. heyelan: konutta heyelan kriteri açılsın mı.
     egim_siniri: {senaryo: %}: bundan dik yer kısıtlı. WLC telafi edicidir: Eğim kriteri sıfır olsa da diğer
     kriterler puanı yukarı çekebilir. Mutlak sınır bunu önler.
     fay: False ise faya uzaklık kriteri hiçbir senaryoda yok (çevrede diri fay olmayan yerler, ör. Virginia).
+    taskin: "fema" ise taşkın güvenliği HAND yerine FEMA taşkın bölgelerinden (ABD).
     orman_kisiti: False ise ağaç örtüsü kısıt değil, yalnızca düşük arazi puanı. Türkiye'de ormanlar devletin ve
     Orman Kanunu yapılaşmayı yasaklıyor. ABD'de ormanların çoğu özel arazi, banliyöler ağaç altında.
     """
@@ -228,6 +243,10 @@ def senaryolari_kur(esikler: dict | None = None, heyelan: bool = False, egim_sin
             kisit=lambda L: (L["kisit"] > 0) | np.isin(L["arazi"], [10, 50]),  # + orman, yapı
         ),
     }
+    if taskin == "fema":
+        for sen in senaryolar.values():
+            sen.kriterler = [Kriter("taskin", "Taşkın güvenliği (FEMA)", k.onem, fema_guvenligi, ("fema",))
+                             if k.ad == "taskin" else k for k in sen.kriterler]
     if not fay:
         for sen in senaryolar.values():
             sen.kriterler = [k for k in sen.kriterler if k.ad != "fay"]
@@ -295,10 +314,11 @@ def senaryolar(il: str | None = None) -> dict:
     """İlin senaryoları: iller.toml'da [<il>.model] eşik ya da ek kriter tanımlıyorsa onlarla, yoksa SENARYOLAR."""
     m = _model(il)
     if not (m.get("esikler") or m.get("heyelan") or m.get("egim_siniri") or m.get("fay") is False
-            or m.get("orman_kisiti") is False):
+            or m.get("orman_kisiti") is False or m.get("taskin") == "fema"):
         return SENARYOLAR
     return senaryolari_kur(m.get("esikler"), heyelan=bool(m.get("heyelan")), egim_siniri=m.get("egim_siniri"),
-                           fay=m.get("fay", True), orman_kisiti=m.get("orman_kisiti", True))
+                           fay=m.get("fay", True), orman_kisiti=m.get("orman_kisiti", True),
+                           taskin=m.get("taskin", "hand"))
 
 
 def esik_farklari(il: str | None = None) -> dict:

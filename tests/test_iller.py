@@ -234,8 +234,23 @@ def test_williamsburg_model_ve_referans_noktalar():
     assert jamestown.senaryolar["konut"].kisit_nedeni.startswith("korunan alan")   # Colonial National Historical Park
 
 
+def test_williamsburg_fema():
+    from arazi.mcda import fema_guvenligi
+    from arazi.sorgu import nokta_sorgula
+    assert "fema" in katmanlar("williamsburg") and "fema" not in katmanlar("kocaeli")
+    assert fema_guvenligi({"fema": np.array([0, 1, 2, 3])}).tolist() == [1.0, 0.5, 0.0, 0.0]
+    taskin = next(k for k in senaryolar("williamsburg")["konut"].kriterler if k.ad == "taskin")
+    assert taskin.katmanlar == ("fema",)
+    k = nokta_sorgula(37.2707, -76.7075, il="williamsburg").senaryolar["konut"]   # Colonial Williamsburg
+    assert next(x for x in k.kriterler if x.ad == "taskin").ham == "FEMA taşkın bölgesi dışında"
+    assert k.puan == pytest.approx(96, abs=1)
+    y = nokta_sorgula(37.2387, -76.5097, il="williamsburg").senaryolar["konut"]   # Yorktown kıyısı
+    assert next(x for x in y.kriterler if x.ad == "taskin").ham == "FEMA kıyı dalga bölgesi (VE)"
+
+
 def test_williamsburg_dogrulama():
     r = json.loads((web_dizini("williamsburg") / "katmanlar" / "dogrulama.json").read_text(encoding="utf-8"))
     assert set(r) == {"konut", "tarim", "ges"} and "fay_5km" not in r["konut"]
-    assert 0.65 < r["konut"]["auc"] < 0.8                     # altı Türk ilinden düşük
+    assert 0.78 < r["konut"]["auc"] < 0.88                    # FEMA ile 0.71'den yükseldi
+    assert r["konut"]["kriter_auc"]["taskin"] > 0.5             # HAND ile ters (0.37) idi
     assert r["tarim"]["auc"] < 0.5                              # ters: tarla kırsalda, çayır (çim) banliyöde

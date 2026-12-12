@@ -79,6 +79,7 @@ ornek = [39.6200, 27.9000]   # Balıkesir ovası, kent merkezinin güneyi
 # model.kiyi_tampon (m)    : kıyı kısıtının genişliği (varsayılan 50: Türkiye Kıyı Kanunu)
 # model.kiyi_kurali        : raporda kıyı kısıtının adı
 # model.kiyi_su = true     : kıyı tamponu yalnız denize değil bütün su yüzeylerine (WorldCover su) ölçülür
+# model.taskin = "fema"    : taşkın güvenliği HAND yerine FEMA taşkın haritasından (yalnızca ABD)
 # model.orman_kisiti=false : ağaç örtüsü kısıt değil, yalnızca düşük arazi puanı (orman özel mülk, banliyö ağaç altında)
 
 [williamsburg]
@@ -94,4 +95,5 @@ fay = false
 orman_kisiti = false         # WorldCover ağaç altındaki banliyöleri orman sayıyor; kısıtla alanın %87'si kapanıyordu
 kiyi_tampon = 30             # Chesapeake Bay Preservation Act: kıyı ve gelgit sulak alanlarında 100 ft tampon
 kiyi_kurali = "kıyı tamponu (Chesapeake Bay koruma kuralı, 30 m)"
+taskin = "fema"              # 100 ve 500 yıllık taşkın bölgeleri. HAND düz kıyı ovasında her yeri "riskli" sayıyordu
 kiyi_su = true               # OSM kıyı çizgisi James ve York nehirlerine girmiyor; kural gelgitli nehir kıyılarını da kapsıyor

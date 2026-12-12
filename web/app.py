@@ -270,6 +270,8 @@ for _s, _t in IL_BILGI.model.get("egim_siniri", {}).items():
     _ayarlar.append(f"{senaryolar(IL)[_s].baslik}: eğimi %{_t} üstündeki yer kısıtlı")
 if IL_BILGI.model.get("orman_kisiti") is False:
     _ayarlar.append("Ağaç örtüsü kısıt değil: orman özel mülk, banliyöler ağaç altında (Türkiye'de Orman Kanunu)")
+if IL_BILGI.model.get("taskin") == "fema":
+    _ayarlar.append("Taşkın güvenliği FEMA taşkın haritasından (100 ve 500 yıllık bölgeler)")
 if IL_BILGI.model.get("fay") is False:
     _ayarlar.append("Faya uzaklık kriteri yok: çevrede diri fay yok")
 if IL_BILGI.model.get("kiyi_kurali"):
