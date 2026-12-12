@@ -35,7 +35,7 @@ KATMANLAR = {
     "akarsu": "mesafe_akarsu.tif",         # m
     "hand": "hand.tif",                    # m
     "arazi": "arazi_ortusu.tif",           # WorldCover sınıf kodu
-    "kisit": "kisit.tif",                  # 0 serbest, 1 su, 2 korunan, 3 kıyı
+    "kisit": "kisit.tif",                  # 0 serbest, 1 su, 2 korunan, 3 kıyı, 4 tarihi bölge
 }
 # Yalnızca bazı illerde açılan kriterlerin katmanları (iller.toml, [<il>.model])
 EK_KATMANLAR = {

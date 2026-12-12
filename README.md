@@ -60,6 +60,7 @@ ve körfez kıyısı haritada yeşile dönüyor. Sonuç büyük ölçüde bir de
 | 17 | Balıkesir | Üçüncü Marmara ili (TM27), altı ilde fay kriterinin karşılaştırması | ✅ |
 | 18 | Williamsburg (ABD) | Türkiye dışında ilk alan: UTM, Batı Yarıküre, birden fazla sınır, ülkeye özgü yasal kısıtlar | ✅ |
 | 19 | FEMA taşkın haritası | Yanlış ölçünün (HAND) yerine resmi taşkın bölgeleri, ülkeye özgü veri kaynağı | ✅ |
+| 20 | Tarihi bölge | OSM'de yanlış etiketlenmiş bir alanı kısıta katma, referans noktayı denetleme | ✅ |
 
 ![Kocaeli kara ve karasuları](outputs/maps/00_kocaeli_kara_deniz.png)
 
@@ -460,7 +461,7 @@ Konutta yapılaşmış alan kısıt değildir, aksine iyi puan alır (kentsel d�
 uv run pytest
 ```
 
-95 test. Kapsadıkları:
+96 test. Kapsadıkları:
 
 - üyelik fonksiyonları, AHP tutarlılığı, kısıtlar,
 - referans noktaların puanları (Çayırova 92, Gölcük 77), özel ağırlıklar,
@@ -643,8 +644,16 @@ Yolda çözülen sorunlar (sahte benekler, kaybolan çizim, sıfırlanan harita 
 |---|---|---|
 | Veri | FEMA taşkın bölgeleri (100 yıllık, kıyı dalga, 500 yıllık), Esri'nin barındırdığı kopyadan, önbellekli | `src/arazi/hazirlik.py` |
 | Kriter | `model.taskin = "fema"`: taşkın kriteri HAND yerine FEMA bölgesini puanlar (dışında 1, 500 yıllık 0,5, 100 yıllık ve VE 0) | `src/arazi/mcda.py`, `iller.toml` |
-| Doğrulama | Konut 0,71 → 0,83, taşkın kriteri 0,37 → 0,54, öğrenilen taşkın ağırlığı %0 → %12, GES 0,56 → 0,63. Colonial Williamsburg 77 → 96 | [docs/19](docs/19_fema.md) |
+| Doğrulama | Konut 0,71 → 0,83, taşkın kriteri 0,37 → 0,54, öğrenilen taşkın ağırlığı %0 → %12, GES 0,56 → 0,63. Merchants Square 77 → 96 | [docs/19](docs/19_fema.md) |
 | Testler | 1 yeni test (toplam 95) | `tests/test_iller.py` |
+
+## Aşama 20'de neler yapıldı?
+
+| Adım | Ne yapıldı | Ayrıntı |
+|---|---|---|
+| Kısıt | Colonial Williamsburg tarihi bölgesi (0,75 km²) kısıt oldu: OSM'de korunan alan değil müze olarak etiketli, il ayarı `tarihi_alanlar` ile OSM kimliğinden ekleniyor. Kısıt kodu 4, raporda "tarihi koruma bölgesi" | [docs/20](docs/20_tarihi_bolge.md) |
+| Düzeltme | "Colonial Williamsburg" referans noktası aslında bölgenin batısındaki Merchants Square'e düşüyordu | [docs/20](docs/20_tarihi_bolge.md) |
+| Testler | 1 yeni test (toplam 96) | `tests/test_iller.py` |
 
 Her aşama önce **QGIS'te elle**, sonra **Python'da kodla** yapılır. Notlar `docs/`, kodlar `notebooks/` altındadır.
 

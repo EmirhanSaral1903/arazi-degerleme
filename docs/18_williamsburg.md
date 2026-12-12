@@ -67,7 +67,7 @@ değişmedi.
   olduğundan büyük görünüyor.
 - **Korunan alanlar:** Colonial National Historical Park (Jamestown ve Yorktown), Chickahominy, York River State Park.
   **Colonial Williamsburg'un tarihi bölgesi OSM'de korunan alan olarak işaretli değil:** Model orayı konuta açık
-  görüyor (77 puan). Gerçekte yapılaşmaya kapalı.
+  görüyordu. Gerçekte yapılaşmaya kapalı. Aşama 20'de kısıt oldu ([docs/20](20_tarihi_bolge.md)).
 
 ## Referans noktalar
 
@@ -75,7 +75,7 @@ değişmedi.
 |---|---|---|---|---|
 | New Town (37,269 K, 76,756 B) | **85** | 51 | 90 | ağaç altında banliyö. Orman kısıtıyla "Kısıtlı" çıkıyordu |
 | Toano (37,38 K, 76,80 B) | 90 | Kısıtlı (yapı) | Kısıtlı (yapı) | düz, yapılaşmış |
-| Colonial Williamsburg (37,2707 K, 76,7075 B) | 77 | 48 | 85 | taşkın kriteri −19 puan. Tarihi bölge, gerçekte kısıtlı |
+| Merchants Square (37,2707 K, 76,7075 B) | 77 | 48 | 85 | taşkın kriteri −19 puan. Tarihi bölgenin hemen batısı (bölge Aşama 20'de kısıt oldu) |
 | Yorktown (37,239 K, 76,510 B) | 66 | Kısıtlı (yapı) | Kısıtlı (yapı) | York Nehri kıyısı, taşkın −19 |
 | Jamestown (37,210 K, 76,778 B) | Kısıtlı | Kısıtlı | Kısıtlı | korunan alan (Colonial NHP) |
 
@@ -122,6 +122,6 @@ Jamestown'ın korunan alan olması, doğrulamanın yapısı.
 ## Sıradaki
 
 - ~~**FEMA taşkın haritası**~~: Aşama 19'da eklendi ([docs/19](19_fema.md)).
-- **Colonial Williamsburg tarihi bölgesi:** Korunan alan olarak elle ya da yerel imar verisinden eklenmeli.
+- ~~**Colonial Williamsburg tarihi bölgesi**~~: Aşama 20'de kısıt oldu ([docs/20](20_tarihi_bolge.md)).
 - **ABD arazi örtüsü:** NLCD (30 m) "gelişmiş, açık alan" ile gerçek çayırı ayırıyor. Hem tarım doğrulamasını hem
   orman/banliyö karışıklığını düzeltir.

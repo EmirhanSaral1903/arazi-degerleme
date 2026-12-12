@@ -70,23 +70,23 @@ Tarım değişmedi: Sorun taşkın değil, "çayır" sınıfının banliyö çim
 
 | Yer | Önce | Sonra | FEMA |
 |---|---|---|---|
-| Colonial Williamsburg | 77 | **96** | Dışında |
+| Merchants Square (tarihi bölgenin batı ucu) | 77 | **96** | Dışında |
 | Yorktown (kıyı) | 66 | 64 | Kıyı dalga bölgesi (VE) |
 | New Town | 85 | 85 | Dışında |
 | Toano | 90 | 90 | Dışında |
 
-Colonial Williamsburg, HAND'e göre "dereye yakın ve alçak" sayılıp 19 puan kaybediyordu. Gerçekte 100 yıllık taşkın
+Merchants Square, HAND'e göre "dereye yakın ve alçak" sayılıp 19 puan kaybediyordu. Gerçekte 100 yıllık taşkın
 bölgesinin dışında. Yorktown'ın kıyı şeridi ise gerçekten dalga bölgesinde, puanı biraz düştü.
 
 ## Testler
 
 `tests/test_iller.py`'ye 1 test, 1 test güncellendi (toplam 95): FEMA katmanının yalnız Williamsburg'da yüklenmesi,
-puan tablosu, taşkın kriterinin `fema` katmanını kullanması, Colonial Williamsburg (96, taşkın dışında) ve Yorktown
+puan tablosu, taşkın kriterinin `fema` katmanını kullanması, Merchants Square (96, taşkın dışında) ve Yorktown
 (VE). Doğrulama testi yeni AUC aralığına (0,78–0,88) ve taşkın kriterinin doğru yönde olmasına göre güncellendi.
 
 ## Sıradaki
 
 - **Deniz seviyesi yükselmesi:** NOAA'nın 1–3 ft senaryoları. FEMA bugünkü riski gösteriyor, 50 yıllık bir yapı için
   gelecekteki kıyı çizgisi de önemli.
-- **Colonial Williamsburg tarihi bölgesi:** Korunan alan olarak eklenmeli. Şu an konut için 96 puan alıyor.
+- ~~**Colonial Williamsburg tarihi bölgesi**~~: Aşama 20'de kısıt oldu ([docs/20](20_tarihi_bolge.md)).
 - **NLCD arazi örtüsü:** Tarım doğrulamasındaki çayır/çim karışıklığı.

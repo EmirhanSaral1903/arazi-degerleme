@@ -28,7 +28,8 @@ from arazi.mcda import (SINIF_ADLARI, SINIF_SINIRLARI, Senaryo, katman_yolu, kat
 ARAZI_ADLARI = {10: "orman", 20: "çalılık", 30: "çayır/mera", 40: "tarım arazisi", 50: "yapılaşmış alan",
                 60: "çıplak arazi", 80: "su yüzeyi", 90: "sulak alan",
                 41: "ağaç tarımı (fındık, çay)", 42: "örtü altı tarım (sera)"}
-KISIT_ADLARI = {1: "su yüzeyi", 2: "korunan alan (tabiat parkı vb.)", 3: "kıyı şeridi (Kıyı Kanunu, 50 m)"}
+KISIT_ADLARI = {1: "su yüzeyi", 2: "korunan alan (tabiat parkı vb.)", 3: "kıyı şeridi (Kıyı Kanunu, 50 m)",
+               4: "tarihi koruma bölgesi"}
 # İlin kendi kıyı kuralı varsa (iller.toml: kiyi_kurali) 3'ün adı o olur. Sorgu ile bağlı, bkz. _senaryo_degerlendir
 FEMA_ADLARI = {0: "FEMA taşkın bölgesi dışında", 1: "FEMA 500 yıllık taşkın bölgesi (%0,2/yıl)",
                2: "FEMA 100 yıllık taşkın bölgesi (%1/yıl)", 3: "FEMA kıyı dalga bölgesi (VE)"}

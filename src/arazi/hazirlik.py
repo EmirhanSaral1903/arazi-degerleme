@@ -496,10 +496,21 @@ def risk(il: str):
         korunan = gpd.GeoDataFrame(columns=["name", "protection_title", "geometry"], geometry="geometry", crs=crs)
     korunan_r = (rasterize(((g, 1) for g in korunan.geometry), out_shape=z.shape, transform=tr, fill=0,
                            dtype="uint8") == 1) if len(korunan) else np.zeros(z.shape, bool)
+    # OSM'de korunan alan olarak etiketlenmemiş tarihi bölgeler (ör. Colonial Williamsburg: tourism=museum)
+    tarihi_r = np.zeros(z.shape, bool)
+    if model.get("tarihi_alanlar"):
+        tarihi = ox.geocode_to_gdf(model["tarihi_alanlar"], by_osmid=True).to_crs(crs)
+        tarihi = gpd.GeoDataFrame({"name": tarihi["name"], "protection_title": "tarihi bölge"},
+                                  geometry=tarihi.geometry, crs=crs)
+        tarihi_r = rasterize(((g, 1) for g in tarihi.geometry), out_shape=z.shape, transform=tr, fill=0,
+                             dtype="uint8") == 1
+        korunan = pd.concat([korunan, tarihi], ignore_index=True)
+        print(f"  tarihi bölge: {', '.join(tarihi['name'])} ({np.sum(tarihi_r & kara) * tr.a ** 2 / 1e6:.2f} km²)")
 
     kisit = np.zeros(z.shape, dtype="uint8")
     kisit[(mesafe_kiyi <= model.get("kiyi_tampon", 50)) & kara] = 3   # Türkiye: Kıyı Kanunu 50 m
     kisit[korunan_r & kara] = 2
+    kisit[tarihi_r & kara] = 4
     kisit[np.isin(arazi, [80, 90])] = 1   # en son yazılan baskın gelir
 
     hedef = islenmis_dizini(il)

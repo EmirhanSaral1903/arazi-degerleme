@@ -276,6 +276,8 @@ if IL_BILGI.model.get("fay") is False:
     _ayarlar.append("Faya uzaklık kriteri yok: çevrede diri fay yok")
 if IL_BILGI.model.get("kiyi_kurali"):
     _ayarlar.append(f"Kıyı kısıtı: {IL_BILGI.model['kiyi_kurali']}")
+if IL_BILGI.model.get("tarihi_alanlar"):
+    _ayarlar.append("Tarihi koruma bölgesi kısıtlı (OSM'de korunan alan olarak etiketli değil, elle eklendi)")
 if IL_BILGI.model.get("sera"):
     _ayarlar.append("Seralar (OSM) yapı değil, örtü altı tarım sayılır. Uydu verisi onları yapılaşmış alan sanıyor")
 if IL_BILGI.model.get("heyelan"):

@@ -241,11 +241,21 @@ def test_williamsburg_fema():
     assert fema_guvenligi({"fema": np.array([0, 1, 2, 3])}).tolist() == [1.0, 0.5, 0.0, 0.0]
     taskin = next(k for k in senaryolar("williamsburg")["konut"].kriterler if k.ad == "taskin")
     assert taskin.katmanlar == ("fema",)
-    k = nokta_sorgula(37.2707, -76.7075, il="williamsburg").senaryolar["konut"]   # Colonial Williamsburg
+    k = nokta_sorgula(37.2707, -76.7075, il="williamsburg").senaryolar["konut"]   # Merchants Square
     assert next(x for x in k.kriterler if x.ad == "taskin").ham == "FEMA taşkın bölgesi dışında"
     assert k.puan == pytest.approx(96, abs=1)
     y = nokta_sorgula(37.2387, -76.5097, il="williamsburg").senaryolar["konut"]   # Yorktown kıyısı
     assert next(x for x in y.kriterler if x.ad == "taskin").ham == "FEMA kıyı dalga bölgesi (VE)"
+
+
+def test_williamsburg_tarihi_bolge():
+    from arazi.sorgu import nokta_sorgula
+    assert il_bilgisi("williamsburg").model["tarihi_alanlar"] == ["W48916483"]
+    for enlem, boylam in [(37.2743, -76.7022), (37.2714, -76.6933)]:      # Governor's Palace, Capitol
+        s = nokta_sorgula(enlem, boylam, il="williamsburg")
+        assert all(sen.kisit_nedeni == "tarihi koruma bölgesi" for sen in s.senaryolar.values())
+    kolej = nokta_sorgula(37.2708, -76.7090, il="williamsburg")           # Wren Building: kolej, bölge dışında
+    assert kolej.senaryolar["konut"].kisit_nedeni is None
 
 
 def test_williamsburg_dogrulama():
