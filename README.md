@@ -706,3 +706,7 @@ tests/                pytest testleri (GitHub Actions'ta her push'ta çalışır
 - Sürüş süreleri trafiği hesaba katmaz. Hızlar OSM `maxspeed` etiketinden ya da yol sınıfı ortalamasından alınır.
 - OSM gönüllü verisidir. Hizmet tesisleri (ör. okullar) eksik olabilir. Sonuçlar "OSM'de kayıtlı hizmete yakınlık" olarak okunmalı.
 - DEM çözünürlüğü 30 m ve bir yüzey modeli (DSM): kent ve ormanlarda eğim gerçek zeminden yüksek çıkabilir. Parsel ölçeğinde ayrıntı sınırlıdır.
+
+## Lisans
+
+Kod [MIT](LICENSE) lisansıyla dağıtılır. Üçüncü taraf veri, görsel ve kütüphaneler kendi lisanslarına tabidir.
